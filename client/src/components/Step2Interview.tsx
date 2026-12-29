@@ -1,26 +1,17 @@
 import React, { useState, useEffect, useRef } from "react";
-import { InterviewSession, QuestionData, api } from "../services/api.ts";
-import Timer from "./Timer.tsx";
-import femaleVideo from "../assets/videos/female-ai.mp4";
-import maleVideo from "../assets/videos/male-ai.mp4";
 import {
   Mic,
   MicOff,
-  Volume2,
-  VolumeX,
-  Play,
   RotateCcw,
   Send,
   ArrowRight,
-  Bot,
-  Sparkles,
-  CheckCircle2,
   AlertCircle,
-  HelpCircle,
-  Clock,
-  Award,
-  UserCheck
 } from "lucide-react";
+import { api, type InterviewSession, type QuestionData } from "../services/api.ts";
+import Timer from "./Timer.tsx";
+
+const femaleVideo = "/videos/female-ai.mp4";
+const maleVideo = "/videos/male-ai.mp4";
 
 interface Step2InterviewProps {
   interviewData: InterviewSession;
@@ -33,9 +24,11 @@ export const Step2Interview: React.FC<Step2InterviewProps> = ({ interviewData, o
   const [isMicOn, setIsMicOn] = useState(false);
   const [isAIPlaying, setIsAIPlaying] = useState(false);
   const [videoError, setVideoError] = useState(false);
-  const [subtitle, setSubtitle] = useState("");
+  const [avatarMode, setAvatarMode] = useState<"video" | "portrait">("video");
+  const [isVideoLoaded, setIsVideoLoaded] = useState(false);
   const [timeLeft, setTimeLeft] = useState(60);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [inlineNotice, setInlineNotice] = useState<string | null>(null);
   const [feedbackData, setFeedbackData] = useState<{
     feedback: string;
     score: number;
@@ -50,13 +43,12 @@ export const Step2Interview: React.FC<Step2InterviewProps> = ({ interviewData, o
   const questions = interviewData.questions || [];
   const currentQuestion: QuestionData | undefined = questions[currentIndex];
 
-  // Select video source safely via bundled module imports
   const isFemaleInterviewer =
     interviewData.mode === "HR" ||
-    (interviewData.interviewer && interviewData.interviewer.toLowerCase().includes("sarah"));
+    Boolean(interviewData.interviewer && interviewData.interviewer.toLowerCase().includes("sarah"));
   const videoSource = isFemaleInterviewer ? femaleVideo : maleVideo;
+  const avatarPoster = isFemaleInterviewer ? "/female-avatar.jpg" : "/male-avatar.jpg";
 
-  // Speech Synthesis helper
   const speakText = (text: string): Promise<void> => {
     return new Promise((resolve) => {
       if (!("speechSynthesis" in window)) {
@@ -66,20 +58,18 @@ export const Step2Interview: React.FC<Step2InterviewProps> = ({ interviewData, o
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = 1.0;
-      utterance.pitch = isFemaleInterviewer ? 1.05 : 0.95;
+      utterance.pitch = isFemaleInterviewer ? 1.04 : 0.96;
 
       utterance.onstart = () => {
         setIsAIPlaying(true);
-        if (videoRef.current && !videoError) {
+        if (videoRef.current && !videoError && avatarMode === "video") {
           videoRef.current.play().catch(() => {});
         }
       };
 
       utterance.onend = () => {
         setIsAIPlaying(false);
-        if (videoRef.current) {
-          videoRef.current.pause();
-        }
+        if (videoRef.current) videoRef.current.pause();
         resolve();
       };
 
@@ -92,9 +82,9 @@ export const Step2Interview: React.FC<Step2InterviewProps> = ({ interviewData, o
     });
   };
 
-  // Setup Web Speech Recognition
   useEffect(() => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (SpeechRecognition) {
       const recognition = new SpeechRecognition();
       recognition.lang = "en-US";
@@ -102,18 +92,22 @@ export const Step2Interview: React.FC<Step2InterviewProps> = ({ interviewData, o
       recognition.interimResults = true;
 
       recognition.onresult = (event: any) => {
-        let currentTranscript = "";
+        let finalChunk = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          currentTranscript += event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalChunk += event.results[i][0].transcript;
+          }
         }
-        setAnswer((prev) => {
-          const trimmedPrev = prev.trim();
-          return trimmedPrev ? `${trimmedPrev} ${currentTranscript.trim()}` : currentTranscript.trim();
-        });
+        if (finalChunk.trim()) {
+          setAnswer((prev) =>
+            prev.trim() ? `${prev.trim()} ${finalChunk.trim()}` : finalChunk.trim()
+          );
+        }
       };
 
-      recognition.onerror = (err: any) => {
-        console.warn("Speech recognition notice:", err);
+      recognition.onerror = () => {
+        setIsMicOn(false);
+        setInlineNotice("Microphone input stopped or unavailable. You can continue typing below.");
       };
 
       recognitionRef.current = recognition;
@@ -123,7 +117,9 @@ export const Step2Interview: React.FC<Step2InterviewProps> = ({ interviewData, o
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
-        } catch {}
+        } catch {
+          // ignore
+        }
       }
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
@@ -131,401 +127,337 @@ export const Step2Interview: React.FC<Step2InterviewProps> = ({ interviewData, o
     };
   }, []);
 
-  // When question changes, speak question & reset timer
   useEffect(() => {
     if (!currentQuestion) return;
-
     setTimeLeft(currentQuestion.timeLimit || 60);
     setAnswer("");
     setFeedbackData(null);
-    setSubtitle(currentQuestion.question);
+    setInlineNotice(null);
 
-    const announceQuestion = async () => {
-      let prefix = "";
-      if (currentIndex === 0) {
-        prefix = `Hello! Welcome to your ${interviewData.role} mock interview. Let's start with your first question: `;
-      } else if (currentIndex === questions.length - 1) {
-        prefix = "Alright, this is our final and most challenging question: ";
-      } else {
-        prefix = "Next question: ";
-      }
-      await speakText(prefix + currentQuestion.question);
-    };
+    const prefix =
+      currentIndex === 0
+        ? `Welcome to your ${interviewData.role} interview. First question: `
+        : currentIndex === questions.length - 1
+          ? "Final question: "
+          : "Next question: ";
 
-    announceQuestion();
+    speakText(prefix + currentQuestion.question);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentIndex]);
 
-  // Countdown timer
   useEffect(() => {
-    if (feedbackData) return; // paused when reviewing feedback
-
-    const timer = setInterval(() => {
+    if (feedbackData || isSubmitting) return;
+    const timer = window.setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
-          clearInterval(timer);
+          window.clearInterval(timer);
           handleSubmitAnswer();
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedbackData, currentIndex, isSubmitting]);
 
-    return () => clearInterval(timer);
-  }, [feedbackData, currentIndex]);
-
-  // Mic controls
   const toggleMic = () => {
+    setInlineNotice(null);
     if (!recognitionRef.current) {
-      alert("Speech recognition is not supported in this browser. You can type your answer below.");
+      setInlineNotice(
+        "Speech recognition is not supported in this browser. Type your response in the editor."
+      );
       return;
     }
-
     if (isMicOn) {
       try {
         recognitionRef.current.stop();
-      } catch {}
+      } catch {
+        // ignore
+      }
       setIsMicOn(false);
     } else {
       try {
         recognitionRef.current.start();
         setIsMicOn(true);
-      } catch (e) {
-        console.warn(e);
+      } catch {
+        setInlineNotice("Unable to access microphone. Check browser permissions or type below.");
       }
     }
   };
 
-  // Submit candidate answer
   const handleSubmitAnswer = async () => {
     if (isSubmitting || !currentQuestion) return;
-
     if (isMicOn && recognitionRef.current) {
       try {
         recognitionRef.current.stop();
-      } catch {}
+      } catch {
+        // ignore
+      }
       setIsMicOn(false);
     }
 
     setIsSubmitting(true);
-
+    setInlineNotice(null);
     try {
-      const timeSpent = (currentQuestion.timeLimit || 60) - timeLeft;
       const res = await api.submitAnswer({
         interviewId: interviewData._id,
         questionIndex: currentIndex,
-        answer: answer.trim() || "Candidate provided no verbal response.",
-        timeTaken: Math.max(1, timeSpent)
+        answer: answer.trim() || "No response provided.",
       });
-
       setFeedbackData(res);
-      await speakText(`Thank you. ${res.feedback}`);
-    } catch (e) {
-      console.error(e);
+      await speakText(res.feedback);
+    } catch (err) {
+      setInlineNotice(err instanceof Error ? err.message : "Could not submit answer.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Next question or finish
-  const handleProceedNext = async () => {
+  const handleProceed = async () => {
     if (currentIndex + 1 < questions.length) {
       setCurrentIndex((prev) => prev + 1);
-    } else {
-      setIsSubmitting(true);
-      try {
-        const completed = await api.finishInterview(interviewData._id);
-        onFinish(completed);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setIsSubmitting(false);
-      }
+      return;
+    }
+    setIsSubmitting(true);
+    setInlineNotice(null);
+    try {
+      const completed = await api.finishInterview(interviewData._id);
+      onFinish(completed);
+    } catch (err) {
+      setInlineNotice(err instanceof Error ? err.message : "Could not finalize session.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const getDifficultyBadge = (diff: "easy" | "medium" | "hard") => {
-    switch (diff) {
-      case "easy":
-        return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Easy Level</span>;
-      case "medium":
-        return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">Medium Complexity</span>;
-      case "hard":
-        return <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">Hard / Architect</span>;
-    }
-  };
+  const wordCount = answer.trim().split(/\s+/).filter(Boolean).length;
 
   return (
-    <div className="w-full max-w-7xl mx-auto py-6 sm:py-10 px-4 sm:px-6">
-      {/* Top Session Breadcrumb */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-800">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 font-mono">
+      {/* Header strip */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 mb-8 border-b border-[#10B981]/25">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
-              Live AI Interview Studio
-            </span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-white mt-1">
-            {interviewData.role} &bull; <span className="text-slate-400 font-normal">{interviewData.mode}</span>
-          </h2>
+          <p className="text-[11px] text-[#22D3EE] tracking-widest">
+            // LIVE_STREAM · {interviewData.mode.toUpperCase()} · Q{currentIndex + 1}/0{questions.length}
+          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#E2FDE9] font-sans mt-1">
+            {interviewData.role}
+          </h1>
         </div>
-
-        <div className="flex items-center gap-3">
-          <div className="text-right text-xs">
-            <span className="text-slate-400 block">Interviewer Persona:</span>
-            <span className="font-semibold text-slate-200">{interviewData.interviewer || "Senior AI Evaluator"}</span>
-          </div>
+        <div className="text-xs text-[#6EE7B7]/70">
+          NODE: <span className="text-[#22C55E] font-semibold">{interviewData.interviewer}</span>
         </div>
       </div>
 
-      {/* Main Studio Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left Column: AI Video Avatar & Timer (5 cols) */}
+      {inlineNotice && (
+        <div className="mb-6 p-3.5 rounded bg-[#F59E0B]/10 border border-[#F59E0B]/50 text-[#FDE68A] text-xs flex items-center gap-2.5">
+          <AlertCircle size={15} className="shrink-0" />
+          <span>{inlineNotice}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left: Video Stage & Timer */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Avatar Video / High-Tech Animation Container */}
-          <div className="relative rounded-3xl overflow-hidden bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-slate-800 shadow-2xl aspect-video lg:aspect-4/3 flex items-center justify-center group">
-            {!videoError ? (
+          <div className="relative hud-panel rounded-lg overflow-hidden aspect-[4/3]">
+            <img
+              src={avatarPoster}
+              alt={interviewData.interviewer || "Interviewer"}
+              className={`absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-500 ${
+                avatarMode === "video" && isVideoLoaded && !videoError ? "opacity-0" : "opacity-100"
+              }`}
+            />
+
+            {avatarMode === "video" && !videoError && (
               <video
                 ref={videoRef}
                 src={videoSource}
+                poster={avatarPoster}
                 loop
                 muted
                 playsInline
                 autoPlay
-                onError={() => setVideoError(true)}
-                className="w-full h-full object-cover"
+                onLoadedData={() => setIsVideoLoaded(true)}
+                onError={() => {
+                  setVideoError(true);
+                  setAvatarMode("portrait");
+                }}
+                className={`w-full h-full object-cover object-top transition-opacity duration-500 ${
+                  isVideoLoaded ? "opacity-100" : "opacity-0"
+                }`}
               />
-            ) : null}
-
-            {/* Seamless Animated High-Tech Avatar Fallback (Active if video fails or when AI speaks) */}
-            {videoError && (
-              <div className="flex flex-col items-center justify-center p-6 text-center">
-                <div className="relative mb-4">
-                  {/* Outer pulsating aura */}
-                  <div
-                    className={`absolute inset-0 rounded-full blur-xl transition-all duration-700 ${
-                      isAIPlaying
-                        ? "bg-emerald-500/40 scale-125 animate-pulse"
-                        : "bg-teal-500/20 scale-100"
-                    }`}
-                  ></div>
-
-                  {/* High-tech Avatar Circle */}
-                  <div className="relative w-28 h-28 rounded-full bg-gradient-to-tr from-slate-800 via-slate-850 to-emerald-950/80 border-2 border-emerald-500/40 flex items-center justify-center shadow-2xl overflow-hidden">
-                    <span className="text-5xl select-none">
-                      {isFemaleInterviewer ? "👩‍💼" : "👨‍💻"}
-                    </span>
-
-                    {/* Animated speaking ripple ring */}
-                    {isAIPlaying && (
-                      <span className="absolute inset-0 rounded-full border-2 border-emerald-400 animate-ping opacity-60"></span>
-                    )}
-                  </div>
-                </div>
-
-                <h4 className="text-white font-bold text-base">
-                  {interviewData.interviewer || "AI Evaluator"}
-                </h4>
-                <p className="text-xs text-emerald-400 font-medium">
-                  {isAIPlaying ? "Speaking question prompt..." : "Listening attentively"}
-                </p>
-              </div>
             )}
 
-            {/* Speaking Status Pill */}
-            <div className="absolute top-4 left-4 z-10 flex items-center gap-2 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-xs font-medium text-white">
-              {isAIPlaying ? (
-                <>
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                  <span className="text-emerald-300 font-semibold">AI Interviewer Speaking</span>
-                </>
-              ) : (
-                <>
-                  <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-                  <span className="text-slate-300">Listening to Candidate</span>
-                </>
+            {/* Laser scan bar over stage */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-transparent via-[#22C55E]/25 to-transparent animate-scan-sweep"
+            />
+
+            {/* Live indicator */}
+            <div className="absolute top-3 left-3 px-2.5 py-1 rounded bg-black/75 border border-[#22C55E]/50 text-[10px] text-[#22C55E] flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-ping" />
+              <span>FEED_LIVE</span>
+            </div>
+
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-4 flex items-end justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-[#E2FDE9]">
+                  {interviewData.interviewer?.split("(")[0].trim() || "Interviewer"}
+                </div>
+                <div className="text-[10px] text-[#22D3EE]">
+                  {isAIPlaying ? "TRANSMITTING_AUDIO..." : "AWAITING_RESPONSE"}
+                </div>
+              </div>
+
+              {isAIPlaying && (
+                <div className="flex items-end gap-1 h-5" aria-hidden="true">
+                  <span className="w-1 bg-[#22C55E] h-3 animate-wave-1" />
+                  <span className="w-1 bg-[#22D3EE] h-5 animate-wave-2" />
+                  <span className="w-1 bg-[#22C55E] h-2.5 animate-wave-3" />
+                  <span className="w-1 bg-[#22D3EE] h-4 animate-wave-4" />
+                </div>
               )}
             </div>
 
-            {/* Equalizer animation bar when AI is speaking */}
-            {isAIPlaying && (
-              <div className="absolute bottom-4 right-4 z-10 flex items-end gap-1 px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/10">
-                <span className="w-1 bg-emerald-400 rounded-full h-4 animate-wave-1"></span>
-                <span className="w-1 bg-emerald-400 rounded-full h-6 animate-wave-2"></span>
-                <span className="w-1 bg-emerald-400 rounded-full h-3 animate-wave-3"></span>
-                <span className="w-1 bg-emerald-400 rounded-full h-5 animate-wave-4"></span>
-                <span className="w-1 bg-emerald-400 rounded-full h-2 animate-wave-5"></span>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() =>
+                setAvatarMode((prev) => (prev === "video" ? "portrait" : "video"))
+              }
+              className="absolute top-3 right-3 px-2.5 py-1 rounded bg-black/75 border border-[#10B981]/40 hover:border-[#22D3EE] text-[#86EFAC] text-[10px] transition-colors cursor-pointer"
+            >
+              {avatarMode === "video" ? "STILL_CAM" : "VIDEO_CAM"}
+            </button>
           </div>
 
-          {/* Subtitle Dialogue Card */}
-          <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs leading-relaxed text-slate-300">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                <Volume2 size={14} className="text-emerald-400" />
-                Interviewer Audio Prompt
-              </span>
+          <div className="hud-panel rounded-lg p-5 flex items-center justify-between gap-4">
+            <Timer timeLeft={timeLeft} totalTime={currentQuestion?.timeLimit || 60} />
+
+            <div className="text-right">
+              <div className="text-[10px] text-[#6EE7B7]/65 tracking-widest">DIFFICULTY</div>
+              <div className="text-xs font-bold text-[#22D3EE] uppercase mt-0.5">
+                {currentQuestion?.difficulty}
+              </div>
               <button
                 type="button"
                 onClick={() => currentQuestion && speakText(currentQuestion.question)}
-                className="text-[11px] text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer"
+                className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#22C55E] hover:text-[#86EFAC] cursor-pointer"
               >
-                <RotateCcw size={12} /> Replay Audio
+                <RotateCcw size={12} />
+                <span>REPLAY_AUDIO</span>
               </button>
-            </div>
-            <p className="font-medium text-white text-sm">
-              &ldquo;{subtitle || currentQuestion?.question}&rdquo;
-            </p>
-          </div>
-
-          {/* Timer & Question Progress Widget */}
-          <div className="p-6 rounded-3xl bg-slate-900/90 border border-slate-800 shadow-xl">
-            <div className="flex items-center justify-around">
-              <div>
-                <span className="text-xs text-slate-400 block mb-1">Time Remaining</span>
-                <Timer timeLeft={timeLeft} totalTime={currentQuestion?.timeLimit || 60} />
-              </div>
-
-              <div className="h-16 w-px bg-slate-800"></div>
-
-              <div className="text-center">
-                <span className="text-xs text-slate-400 block mb-1">Progress</span>
-                <div className="text-2xl font-extrabold text-white">
-                  {currentIndex + 1} <span className="text-slate-500 text-lg font-normal">/ {questions.length}</span>
-                </div>
-                <div className="mt-2">
-                  {currentQuestion && getDifficultyBadge(currentQuestion.difficulty)}
-                </div>
-              </div>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Question & Candidate Response Input (7 cols) */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Active Question Banner */}
-          <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800/80 border border-slate-700/80 shadow-xl">
-            <div className="flex items-center justify-between gap-4 mb-3">
-              <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
-                Question {currentIndex + 1} of {questions.length}
-              </span>
-              <span className="text-xs text-slate-400">
-                Target: {currentQuestion?.timeLimit} seconds
-              </span>
+        {/* Right: Active Prompt & Response */}
+        <div className="lg:col-span-7 hud-panel rounded-lg divide-y divide-[#10B981]/20">
+          <div className="p-6 sm:p-8 space-y-3">
+            <div className="flex items-center justify-between text-[11px] text-[#22D3EE] tabular-nums">
+              <span>PROMPT_{currentIndex + 1}_OF_{questions.length}</span>
+              <span>TARGET::{currentQuestion?.timeLimit}S</span>
             </div>
-
-            <h3 className="text-lg sm:text-2xl font-bold text-white leading-snug">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#E2FDE9] leading-snug font-sans">
+              <span className="text-[#22C55E] font-mono mr-2">&gt;</span>
               {currentQuestion?.question}
-            </h3>
+            </h2>
           </div>
 
-          {/* Candidate Response Workspace */}
-          <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/90 border border-slate-800 shadow-xl space-y-4">
+          <div className="p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
-                <span>Candidate Response</span>
-                {isMicOn && (
-                  <span className="flex items-center gap-1 text-[11px] text-emerald-400 lowercase font-normal bg-emerald-500/10 px-2 py-0.5 rounded-full">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                    recording voice...
-                  </span>
-                )}
+              <label htmlFor="candidate-answer" className="text-[11px] text-[#86EFAC]">
+                INPUT_BUFFER {isMicOn ? "· [MIC_RECORDING]" : ""}
               </label>
-
-              <span className="text-[11px] text-slate-500">
-                {answer.trim().split(/\s+/).filter(Boolean).length} words
+              <span className="text-[11px] text-[#22D3EE] tabular-nums">
+                {wordCount} words
               </span>
             </div>
 
-            {/* Answer Text Area (Editable with real-time speech-to-text) */}
             <textarea
+              id="candidate-answer"
               rows={7}
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
-              placeholder="Speak using the microphone button below or type your technical answer here..."
-              className="w-full p-4 rounded-2xl bg-slate-800/80 border border-slate-700 text-slate-100 text-sm leading-relaxed focus:outline-none focus:border-emerald-500 transition resize-none"
+              disabled={Boolean(feedbackData)}
+              placeholder="$ Type your solution or toggle voice capture..."
+              className="w-full p-4 rounded bg-[#040706] border border-[#10B981]/35 text-xs text-[#E2FDE9] leading-relaxed placeholder:text-[#4B6356] focus:outline-none focus:border-[#22D3EE] resize-none disabled:opacity-75"
             />
 
-            {/* Control Bar: Mic toggle & Submit */}
             {!feedbackData ? (
-              <div className="flex flex-col sm:flex-row items-center gap-4 pt-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                 <button
                   type="button"
                   onClick={toggleMic}
-                  className={`w-full sm:w-auto px-5 py-3.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
+                  className={`px-4 py-2.5 rounded text-xs font-semibold border transition-all inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
                     isMicOn
-                      ? "bg-red-500 hover:bg-red-600 text-white shadow-lg shadow-red-500/30 animate-pulse"
-                      : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                      ? "bg-[#F43F5E]/20 border-[#F43F5E] text-[#FDA4AF]"
+                      : "bg-[#040706] border-[#10B981]/40 text-[#86EFAC] hover:border-[#22D3EE]"
                   }`}
                 >
-                  {isMicOn ? (
-                    <>
-                      <MicOff size={18} />
-                      <span>Stop Microphone</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mic size={18} className="text-emerald-400" />
-                      <span>Turn On Microphone (Speak)</span>
-                    </>
-                  )}
+                  {isMicOn ? <MicOff size={15} /> : <Mic size={15} />}
+                  <span>{isMicOn ? "STOP_MIC" : "CAPTURE_VOICE"}</span>
                 </button>
 
                 <button
                   type="button"
                   disabled={isSubmitting || !answer.trim()}
                   onClick={handleSubmitAnswer}
-                  className="w-full sm:flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/20 transition disabled:opacity-50 cursor-pointer"
+                  className="flex-1 py-2.5 px-5 rounded bg-[#22C55E] hover:bg-[#4ADE80] text-[#040706] text-xs font-bold tracking-wider uppercase transition-all disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer glow-green"
                 >
-                  <Send size={16} />
-                  {isSubmitting ? "Evaluating Answer with AI..." : "Submit Candidate Answer"}
+                  <Send size={14} />
+                  <span>{isSubmitting ? "EVALUATING..." : "TRANSMIT_ANSWER"}</span>
                 </button>
               </div>
             ) : (
-              /* Instant Feedback Card */
-              <div className="p-5 rounded-2xl bg-slate-800/90 border border-emerald-500/40 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400">
-                      <Sparkles size={16} />
-                    </div>
-                    <span className="font-bold text-white text-sm">Real-Time AI Feedback</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 bg-emerald-500 text-slate-950 px-2.5 py-1 rounded-xl font-extrabold text-xs">
-                    <Award size={14} /> Score: {feedbackData.score}/10
-                  </div>
+              <div className="pt-4 border-t border-[#10B981]/20 space-y-5 animate-boot-line">
+                <div className="flex items-baseline justify-between gap-4">
+                  <h3 className="text-xs font-bold text-[#22D3EE] tracking-widest">
+                    // EVALUATION_RESULT
+                  </h3>
+                  <span className="text-xl font-bold text-[#22C55E] tabular-nums text-glow">
+                    {feedbackData.score} / 10
+                  </span>
                 </div>
 
-                <p className="text-xs text-slate-200 leading-relaxed bg-slate-900/60 p-3 rounded-xl border border-slate-700/50">
+                <p className="text-xs text-[#E2FDE9]/90 leading-relaxed bg-[#040706] border border-[#10B981]/25 rounded p-4">
                   {feedbackData.feedback}
                 </p>
 
-                {/* Score Axis Preview */}
-                <div className="grid grid-cols-3 gap-3 text-center text-xs">
-                  <div className="p-2 rounded-xl bg-slate-900/60">
-                    <span className="text-[10px] text-slate-400 block">Confidence</span>
-                    <span className="font-bold text-emerald-400">{feedbackData.confidence}/10</span>
+                <div className="grid grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 rounded bg-[#040706] border border-[#10B981]/25">
+                    <div className="text-[10px] text-[#6EE7B7]/65">CORRECTNESS</div>
+                    <div className="font-bold text-[#22C55E] mt-0.5 tabular-nums">
+                      {feedbackData.correctness}/10
+                    </div>
                   </div>
-                  <div className="p-2 rounded-xl bg-slate-900/60">
-                    <span className="text-[10px] text-slate-400 block">Communication</span>
-                    <span className="font-bold text-teal-400">{feedbackData.communication}/10</span>
+                  <div className="p-3 rounded bg-[#040706] border border-[#06B6D4]/25">
+                    <div className="text-[10px] text-[#6EE7B7]/65">COMMUNICATION</div>
+                    <div className="font-bold text-[#22D3EE] mt-0.5 tabular-nums">
+                      {feedbackData.communication}/10
+                    </div>
                   </div>
-                  <div className="p-2 rounded-xl bg-slate-900/60">
-                    <span className="text-[10px] text-slate-400 block">Correctness</span>
-                    <span className="font-bold text-emerald-400">{feedbackData.correctness}/10</span>
+                  <div className="p-3 rounded bg-[#040706] border border-[#10B981]/25">
+                    <div className="text-[10px] text-[#6EE7B7]/65">CONFIDENCE</div>
+                    <div className="font-bold text-[#22C55E] mt-0.5 tabular-nums">
+                      {feedbackData.confidence}/10
+                    </div>
                   </div>
                 </div>
 
                 <button
                   type="button"
-                  onClick={handleProceedNext}
-                  className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 transition shadow-lg shadow-emerald-500/20 cursor-pointer"
+                  disabled={isSubmitting}
+                  onClick={handleProceed}
+                  className="w-full py-3 px-5 rounded bg-[#22C55E] hover:bg-[#4ADE80] text-[#040706] text-xs font-bold tracking-wider uppercase transition-all inline-flex items-center justify-center gap-2 cursor-pointer glow-green"
                 >
                   <span>
-                    {currentIndex + 1 < questions.length ? "Next Question" : "Complete & Generate Final Report"}
+                    {currentIndex + 1 < questions.length
+                      ? "NEXT_PROMPT"
+                      : "COMPILE_FINAL_REPORT"}
                   </span>
-                  <ArrowRight size={18} />
+                  <ArrowRight size={15} />
                 </button>
               </div>
             )}

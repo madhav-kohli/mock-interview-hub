@@ -1,26 +1,10 @@
 import React, { useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { RootState } from "../redux/store.ts";
+import { UploadCloud, ArrowRight, AlertCircle, Check } from "lucide-react";
+import type { RootState } from "../redux/store.ts";
 import { setUserData } from "../redux/userSlice.ts";
-import { api, InterviewSession } from "../services/api.ts";
+import { api, type InterviewSession } from "../services/api.ts";
 import { AuthModal } from "./AuthModal.tsx";
-import {
-  Briefcase,
-  UserCheck,
-  FileText,
-  UploadCloud,
-  CheckCircle2,
-  Sparkles,
-  Bot,
-  Zap,
-  Clock,
-  ShieldCheck,
-  ChevronRight,
-  AlertCircle,
-  FileCheck,
-  User,
-  GraduationCap
-} from "lucide-react";
 
 interface Step1SetUpProps {
   onStart: (session: InterviewSession) => void;
@@ -30,10 +14,9 @@ const PRESET_ROLES = [
   "Full Stack Developer",
   "Frontend React Engineer",
   "Backend Node.js Engineer",
-  "Python & AI Specialist",
+  "Python Engineer",
   "DevOps & Cloud Engineer",
   "Product Manager",
-  "HR & Behavioral Candidate"
 ];
 
 const PERSONAS = [
@@ -41,18 +24,18 @@ const PERSONAS = [
     id: "alex",
     name: "Alex Carter",
     title: "Senior Engineering Director",
-    gender: "male",
-    description: "Deep technical questions, system design trade-offs, and code architecture.",
-    tag: "Technical Expert"
+    avatar: "/male-avatar.jpg",
+    description: "Focuses on architecture, implementation trade-offs, and debugging depth.",
+    focus: "TECHNICAL",
   },
   {
     id: "sarah",
     name: "Sarah Lin",
     title: "Head of Talent & HR",
-    gender: "female",
-    description: "Evaluates behavioral STAR framework, leadership, and communication.",
-    tag: "HR & Culture"
-  }
+    avatar: "/female-avatar.jpg",
+    description: "Evaluates structured communication, leadership, and conflict resolution.",
+    focus: "BEHAVIORAL",
+  },
 ];
 
 export const Step1SetUp: React.FC<Step1SetUpProps> = ({ onStart }) => {
@@ -60,7 +43,7 @@ export const Step1SetUp: React.FC<Step1SetUpProps> = ({ onStart }) => {
   const dispatch = useDispatch();
 
   const [role, setRole] = useState("Full Stack Developer");
-  const [experience, setExperience] = useState("2-3 years");
+  const [experience, setExperience] = useState("2-3 years (Mid-Level Developer)");
   const [mode, setMode] = useState<"Technical" | "HR" | "System Design">("Technical");
   const [persona, setPersona] = useState(PERSONAS[0]);
 
@@ -74,405 +57,342 @@ export const Step1SetUp: React.FC<Step1SetUpProps> = ({ onStart }) => {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Analyze uploaded resume
-  const handleAnalyzeResume = async (fileToUse?: File | string) => {
+  const handleAnalyze = async (file?: File, fileNameOverride?: string) => {
+    if (!userData) {
+      setShowAuthModal(true);
+      return;
+    }
     setAnalyzingResume(true);
     setErrorMsg(null);
     try {
-      const res = await api.analyzeResume(fileToUse || resumeFile || "Sample Profile");
+      let text = "";
+      if (file && (file.type.startsWith("text/") || file.name.endsWith(".txt"))) {
+        text = await file.text();
+      }
+      const res = await api.analyzeResume({
+        fileName: fileNameOverride || file?.name || "Sample_Resume.pdf",
+        text,
+      });
       setSkills(res.skills);
       setProjects(res.projects);
       setResumeParsed(true);
-    } catch (e) {
-      setErrorMsg("Could not analyze resume. Try sample resume button.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not analyze resume.");
     } finally {
       setAnalyzingResume(false);
     }
   };
 
-  // 1-Click Load Sample Resume for Teacher/Demo
-  const handleLoadSampleResume = async () => {
-    setAnalyzingResume(true);
-    try {
-      const sample = await api.analyzeResume("Alex_Sharma_Software_Resume.pdf");
-      setSkills(sample.skills);
-      setProjects(sample.projects);
-      setResumeParsed(true);
-    } finally {
-      setAnalyzingResume(false);
-    }
-  };
-
-  const handleStartInterview = async () => {
+  const handleStart = async () => {
     if (!userData) {
       setShowAuthModal(true);
       return;
     }
 
     if (userData.credits < 50) {
-      setErrorMsg("You need at least 50 credits to start an AI interview session. Please top-up from Pricing.");
+      setErrorMsg("At least 50 credits are required to start a session. Add credits in Pricing.");
       return;
     }
 
     setIsLoading(true);
     setErrorMsg(null);
-
     try {
-      const session = await api.createInterview({
-        role,
+      const { session, user } = await api.createInterview({
+        role: role.trim(),
         experience,
         mode,
-        skills,
-        projects,
-        interviewer: `${persona.name} (${persona.title})`
+        interviewer: `${persona.name} (${persona.title})`,
       });
-
-      // Update local redux user credits
-      if (userData.credits) {
-        dispatch(
-          setUserData({
-            ...userData,
-            credits: Math.max(0, userData.credits - 50)
-          })
-        );
-      }
-
+      dispatch(setUserData(user));
       onStart(session);
-    } catch (err: any) {
-      setErrorMsg(err?.message || "Failed to initialize interview.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to initialize session.");
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto py-8 sm:py-12 px-4 sm:px-6">
-      {/* Header Banner */}
-      <div className="text-center max-w-3xl mx-auto mb-10">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold mb-3">
-          <Sparkles size={14} /> Step 1: Configure Your Practice Studio
-        </div>
-        <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-          Customize Your AI Interview
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 font-mono">
+      <div className="max-w-2xl mb-10">
+        <p className="text-xs text-[#22D3EE] tracking-widest mb-1.5">// STAGE_01_OF_03</p>
+        <h1 className="text-3xl font-bold tracking-tight text-[#E2FDE9] font-sans">
+          Configure <span className="text-[#22C55E] text-glow">Simulation Parameters</span>
         </h1>
-        <p className="text-slate-400 text-sm sm:text-base mt-3">
-          Select target job role, experience level, interviewer persona, and upload your resume for real-time tailored questioning.
+        <p className="text-xs text-[#86EFAC]/70 mt-2">
+          Select target role, difficulty track, and interviewer node before initializing the room.
         </p>
       </div>
 
       {errorMsg && (
-        <div className="max-w-2xl mx-auto mb-6 p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-200 text-xs flex items-center gap-3">
-          <AlertCircle size={18} className="text-red-400 shrink-0" />
+        <div className="mb-6 p-3.5 rounded bg-[#F43F5E]/10 border border-[#F43F5E]/50 text-[#FDA4AF] text-xs flex items-center gap-2.5 max-w-3xl">
+          <AlertCircle size={15} className="shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Main Form Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column: Role & Mode Configuration */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Section: Job Role */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
-            <h3 className="text-base sm:text-lg font-bold text-white mb-2 flex items-center gap-2">
-              <Briefcase size={18} className="text-emerald-400" />
-              Target Position & Role
-            </h3>
-            <p className="text-xs text-slate-400 mb-4">
-              Enter your target job title or choose from one of the popular tracks below.
-            </p>
-
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left: Configuration */}
+        <div className="lg:col-span-8 hud-panel rounded-lg divide-y divide-[#10B981]/20">
+          {/* Target Role */}
+          <div className="p-6 sm:p-8 space-y-4">
+            <div>
+              <label htmlFor="target-role" className="text-xs font-bold text-[#22C55E] block tracking-wider">
+                &gt; TARGET_ROLE
+              </label>
+              <p className="text-[11px] text-[#6EE7B7]/65 mt-0.5">
+                Enter a title or pick a preset engineering track.
+              </p>
+            </div>
             <input
+              id="target-role"
               type="text"
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="e.g. Senior Full Stack Engineer"
-              className="w-full px-4 py-3 rounded-2xl bg-slate-800/90 border border-slate-700 text-white font-medium text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition mb-3"
+              className="w-full px-3.5 py-2.5 rounded bg-[#040706] border border-[#10B981]/35 text-xs text-[#E2FDE9] placeholder:text-[#4B6356] focus:outline-none focus:border-[#22D3EE]"
             />
-
-            {/* Quick role tags */}
             <div className="flex flex-wrap gap-2">
-              {PRESET_ROLES.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setRole(r)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition ${
-                    role === r
-                      ? "bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20"
-                      : "bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white border border-slate-700/50"
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Section: Experience & Interview Mode */}
-          <div className="grid sm:grid-cols-2 gap-6">
-            {/* Experience */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 shadow-xl">
-              <h3 className="text-sm font-bold text-white mb-2 flex items-center gap-2">
-                <Clock size={16} className="text-emerald-400" />
-                Years of Experience
-              </h3>
-              <p className="text-xs text-slate-400 mb-3">
-                Sets question depth and scenario complexity.
-              </p>
-              <select
-                value={experience}
-                onChange={(e) => setExperience(e.target.value)}
-                className="w-full px-4 py-3 rounded-2xl bg-slate-800/90 border border-slate-700 text-white font-medium text-sm focus:outline-none focus:border-emerald-500 transition"
-              >
-                <option value="0-1 years (Entry Level / Graduate)">0-1 years (Entry Level / Graduate)</option>
-                <option value="2-3 years (Mid-Level Developer)">2-3 years (Mid-Level Developer)</option>
-                <option value="4-6 years (Senior Engineer)">4-6 years (Senior Engineer)</option>
-                <option value="7+ years (Lead / Staff Architect)">7+ years (Lead / Staff Architect)</option>
-              </select>
-            </div>
-
-            {/* Mode */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 shadow-xl">
-              <h3 className="text-sm font-bold text-white mb-2 flex items-center gap-2">
-                <Zap size={16} className="text-teal-400" />
-                Interview Track Mode
-              </h3>
-              <p className="text-xs text-slate-400 mb-3">
-                Choose evaluation focus.
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("Technical");
-                    setPersona(PERSONAS[0]);
-                  }}
-                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex flex-col items-center justify-center gap-1 ${
-                    mode === "Technical"
-                      ? "bg-emerald-500 text-slate-950 shadow-md"
-                      : "bg-slate-800/80 text-slate-400 hover:text-slate-200 border border-slate-700"
-                  }`}
-                >
-                  <span>Technical</span>
-                  <span className="text-[10px] font-normal opacity-80">Algorithms & Tech</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("HR");
-                    setPersona(PERSONAS[1]);
-                  }}
-                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex flex-col items-center justify-center gap-1 ${
-                    mode === "HR"
-                      ? "bg-emerald-500 text-slate-950 shadow-md"
-                      : "bg-slate-800/80 text-slate-400 hover:text-slate-200 border border-slate-700"
-                  }`}
-                >
-                  <span>HR & Behavioral</span>
-                  <span className="text-[10px] font-normal opacity-80">STAR & Leadership</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Section: AI Interviewer Persona */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
-            <h3 className="text-base sm:text-lg font-bold text-white mb-2 flex items-center gap-2">
-              <Bot size={18} className="text-emerald-400" />
-              Choose Your AI Interviewer Persona
-            </h3>
-            <p className="text-xs text-slate-400 mb-4">
-              Each persona features distinct voice cadence, follow-up style, and evaluation rigor.
-            </p>
-
-            <div className="grid sm:grid-cols-2 gap-4">
-              {PERSONAS.map((p) => {
-                const isSelected = persona.id === p.id;
+              {PRESET_ROLES.map((item) => {
+                const selected = role === item;
                 return (
-                  <div
-                    key={p.id}
-                    onClick={() => setPersona(p)}
-                    className={`cursor-pointer rounded-2xl p-4 border transition-all ${
-                      isSelected
-                        ? "bg-emerald-500/10 border-emerald-500 ring-1 ring-emerald-500/40"
-                        : "bg-slate-800/40 border-slate-700/60 hover:border-slate-600"
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setRole(item)}
+                    className={`px-3 py-1.5 rounded text-[11px] font-medium border transition-all cursor-pointer whitespace-nowrap ${
+                      selected
+                        ? "bg-[#22C55E] text-[#040706] border-[#22C55E] font-bold"
+                        : "bg-[#040706] text-[#86EFAC]/80 border-[#10B981]/30 hover:border-[#22D3EE] hover:text-[#E2FDE9]"
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-emerald-400 font-bold">
-                          {p.gender === "male" ? "👨‍💻" : "👩‍💼"}
-                        </div>
-                        <div>
-                          <h4 className="font-bold text-white text-sm">{p.name}</h4>
-                          <span className="text-[11px] text-slate-400">{p.title}</span>
-                        </div>
-                      </div>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-emerald-400 font-medium">
-                        {p.tag}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-400 leading-relaxed mt-2">
-                      {p.description}
-                    </p>
-                  </div>
+                    {item}
+                  </button>
                 );
               })}
             </div>
           </div>
-        </div>
 
-        {/* Right Column: Resume Upload & Session Summary */}
-        <div className="space-y-6">
-          {/* Resume Upload Card */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 shadow-xl">
-            <h3 className="text-base font-bold text-white mb-2 flex items-center gap-2">
-              <FileText size={18} className="text-emerald-400" />
-              Candidate Resume
-            </h3>
-            <p className="text-xs text-slate-400 mb-4">
-              Upload your resume so the AI can ask project-specific questions directly from your background.
-            </p>
+          {/* Experience & Track */}
+          <div className="p-6 sm:p-8 grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div className="space-y-2">
+              <label htmlFor="exp-select" className="text-xs font-bold text-[#22C55E] block tracking-wider">
+                &gt; CLEARANCE_LEVEL
+              </label>
+              <select
+                id="exp-select"
+                value={experience}
+                onChange={(e) => setExperience(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-[#040706] border border-[#10B981]/35 text-xs text-[#E2FDE9] focus:outline-none focus:border-[#22D3EE]"
+              >
+                <option value="0-1 years (Entry Level / Graduate)">0–1 years (Entry level)</option>
+                <option value="2-3 years (Mid-Level Developer)">2–3 years (Mid-level)</option>
+                <option value="4-6 years (Senior Engineer)">4–6 years (Senior)</option>
+                <option value="7+ years (Lead / Staff Architect)">7+ years (Lead / Staff)</option>
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-[#22C55E] block tracking-wider">&gt; INTERVIEW_MODE</span>
+              <div className="flex items-center gap-1 p-1 bg-[#040706] border border-[#10B981]/25 rounded">
+                {(["Technical", "HR", "System Design"] as const).map((track) => (
+                  <button
+                    key={track}
+                    type="button"
+                    onClick={() => {
+                      setMode(track);
+                      setPersona(track === "HR" ? PERSONAS[1] : PERSONAS[0]);
+                    }}
+                    className={`flex-1 py-2 px-2 rounded text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      mode === track
+                        ? "bg-[#22C55E] text-[#040706]"
+                        : "text-[#6EE7B7]/70 hover:text-[#E2FDE9]"
+                    }`}
+                  >
+                    {track}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Interviewer Persona */}
+          <div className="p-6 sm:p-8 space-y-4">
+            <div>
+              <h2 className="text-xs font-bold text-[#22C55E] tracking-wider">&gt; INTERVIEWER_NODE</h2>
+              <p className="text-[11px] text-[#6EE7B7]/65 mt-0.5">
+                Choose the interviewer voice and evaluation emphasis.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {PERSONAS.map((p) => {
+                const selected = persona.id === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setPersona(p)}
+                    className={`text-left p-4 rounded border transition-all cursor-pointer ${
+                      selected
+                        ? "border-[#22C55E] bg-[#10B981]/10 shadow-[0_0_18px_rgba(34,197,94,0.2)]"
+                        : "border-[#10B981]/25 bg-[#040706]/80 hover:border-[#22D3EE]/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 mb-2.5">
+                      <img
+                        src={p.avatar}
+                        alt={p.name}
+                        className="w-11 h-11 rounded object-cover border border-[#22C55E]/50 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#E2FDE9] truncate">{p.name}</div>
+                        <div className="text-[10px] text-[#22D3EE] truncate">
+                          {p.focus} · {p.title}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#86EFAC]/70 leading-relaxed">{p.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Resume Upload */}
+          <div className="p-6 sm:p-8 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xs font-bold text-[#22C55E] tracking-wider">
+                  &gt; RESUME_PARSER (OPTIONAL)
+                </h2>
+                <p className="text-[11px] text-[#6EE7B7]/65 mt-0.5">
+                  Extract skills and project keywords from a PDF, DOCX, or TXT file.
+                </p>
+              </div>
+              {resumeParsed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResumeParsed(false);
+                    setResumeFile(null);
+                  }}
+                  className="text-[11px] text-[#22D3EE] hover:text-[#67E8F9] underline underline-offset-2 cursor-pointer self-start"
+                >
+                  REPLACE_FILE
+                </button>
+              )}
+            </div>
 
             {!resumeParsed ? (
-              <div className="space-y-3">
-                <div
-                  onClick={() => document.getElementById("resumeInput")?.click()}
-                  className="border-2 border-dashed border-slate-700 hover:border-emerald-500/60 rounded-2xl p-6 text-center cursor-pointer bg-slate-800/30 hover:bg-emerald-500/5 transition group"
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <label
+                  htmlFor="resumeInput"
+                  className="flex-1 flex items-center gap-3 px-4 py-3 rounded border border-dashed border-[#10B981]/45 hover:border-[#22D3EE] bg-[#040706] cursor-pointer transition-colors"
                 >
-                  <UploadCloud size={32} className="mx-auto text-slate-500 group-hover:text-emerald-400 transition mb-2" />
+                  <UploadCloud size={18} className="text-[#22C55E] shrink-0" />
+                  <span className="text-xs text-[#86EFAC] truncate">
+                    {resumeFile ? resumeFile.name : "Upload resume (PDF, DOCX, or TXT)"}
+                  </span>
                   <input
                     id="resumeInput"
                     type="file"
                     accept=".pdf,.txt,.doc,.docx"
                     className="hidden"
                     onChange={(e) => {
-                      if (e.target.files?.[0]) {
-                        setResumeFile(e.target.files[0]);
-                        handleAnalyzeResume(e.target.files[0]);
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        setResumeFile(file);
+                        handleAnalyze(file);
                       }
                     }}
                   />
-                  <p className="text-xs font-semibold text-slate-200">
-                    {resumeFile ? resumeFile.name : "Click to Upload PDF or DOCX"}
-                  </p>
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    Maximum size: 10MB
-                  </p>
-                </div>
+                </label>
 
-                <div className="text-center">
-                  <span className="text-[11px] text-slate-500">or for testing:</span>
-                  <button
-                    type="button"
-                    disabled={analyzingResume}
-                    onClick={handleLoadSampleResume}
-                    className="mt-1 w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 text-xs font-semibold transition"
-                  >
-                    {analyzingResume ? "Extracting Profile..." : "📄 Use Sample Tech Resume (1-Click)"}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={analyzingResume}
+                  onClick={() => handleAnalyze(undefined, "Sample_Engineer_Resume.pdf")}
+                  className="px-4 py-3 rounded border border-[#10B981]/40 hover:border-[#22D3EE] text-[11px] font-semibold text-[#86EFAC] transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {analyzingResume ? "PARSING..." : "LOAD_SAMPLE"}
+                </button>
               </div>
             ) : (
-              <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
-                    <FileCheck size={16} /> Resume Parsed Successfully
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setResumeParsed(false)}
-                    className="text-[10px] text-slate-400 hover:text-white underline"
-                  >
-                    Change
-                  </button>
+              <div className="space-y-2.5 p-4 rounded bg-[#040706] border border-[#22C55E]/35">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#22C55E]">
+                  <Check size={14} />
+                  <span>[OK] Parsed · {skills.length} skills extracted</span>
                 </div>
-
-                <div>
-                  <span className="text-[11px] font-semibold text-slate-300 block mb-1">
-                    Detected Skills ({skills.length}):
-                  </span>
-                  <div className="flex flex-wrap gap-1">
-                    {skills.slice(0, 6).map((s, idx) => (
-                      <span key={idx} className="px-2 py-0.5 rounded-md bg-slate-800 text-[10px] text-emerald-300 font-medium border border-slate-700">
-                        {s}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <span className="text-[11px] font-semibold text-slate-300 block mb-1">
-                    Target Projects ({projects.length}):
-                  </span>
-                  <ul className="text-[10px] text-slate-400 space-y-1 list-disc list-inside">
-                    {projects.slice(0, 2).map((p, idx) => (
-                      <li key={idx} className="truncate">{p}</li>
-                    ))}
-                  </ul>
-                </div>
+                <p className="text-xs text-[#67E8F9] leading-relaxed">
+                  {skills.join(" // ")}
+                </p>
+                <p className="text-[11px] text-[#6EE7B7]/65">
+                  Projects detected: {projects.slice(0, 2).join(" / ")}
+                </p>
               </div>
             )}
           </div>
-
-          {/* Session Summary & Launch Card */}
-          <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/40 border border-emerald-500/30 rounded-3xl p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Sparkles size={18} className="text-emerald-400" />
-              Session Summary
-            </h3>
-
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between py-1.5 border-b border-slate-800">
-                <span className="text-slate-400">Position:</span>
-                <span className="font-semibold text-white truncate max-w-[150px]">{role}</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-800">
-                <span className="text-slate-400">Experience:</span>
-                <span className="font-semibold text-white">{experience}</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-800">
-                <span className="text-slate-400">Track:</span>
-                <span className="font-semibold text-emerald-400">{mode} Interview</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-800">
-                <span className="text-slate-400">Interviewer:</span>
-                <span className="font-semibold text-white">{persona.name}</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-800">
-                <span className="text-slate-400">Questions:</span>
-                <span className="font-semibold text-white">5 Adaptive Questions</span>
-              </div>
-              <div className="flex justify-between py-1.5 text-slate-300">
-                <span className="text-slate-400">Credit Cost:</span>
-                <span className="font-bold text-amber-400">50 Credits</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={isLoading || !role.trim()}
-              onClick={handleStartInterview}
-              className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/25 transition group disabled:opacity-50"
-            >
-              {isLoading ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></span>
-                  <span>Generating Adaptive Questions...</span>
-                </>
-              ) : (
-                <>
-                  <span>Launch Live Interview Room</span>
-                  <ChevronRight size={18} className="group-hover:translate-x-1 transition" />
-                </>
-              )}
-            </button>
-
-            <p className="text-[10px] text-center text-slate-500">
-              Microphone & Audio will be activated in the next step.
-            </p>
-          </div>
         </div>
+
+        {/* Right: Sticky Summary */}
+        <aside className="lg:col-span-4 lg:sticky lg:top-24 hud-panel rounded-lg p-6 space-y-5 animate-pulse-border">
+          <h2 className="text-xs font-bold text-[#22D3EE] tracking-widest">// SESSION_MANIFEST</h2>
+
+          <dl className="divide-y divide-[#10B981]/15 text-xs">
+            <div className="py-2.5 flex justify-between gap-4">
+              <dt className="text-[#6EE7B7]/65">ROLE</dt>
+              <dd className="text-[#E2FDE9] text-right truncate">{role || "—"}</dd>
+            </div>
+            <div className="py-2.5 flex justify-between gap-4">
+              <dt className="text-[#6EE7B7]/65">LEVEL</dt>
+              <dd className="text-[#E2FDE9] text-right">{experience}</dd>
+            </div>
+            <div className="py-2.5 flex justify-between gap-4">
+              <dt className="text-[#6EE7B7]/65">MODE</dt>
+              <dd className="text-[#22D3EE]">{mode}</dd>
+            </div>
+            <div className="py-2.5 flex justify-between gap-4">
+              <dt className="text-[#6EE7B7]/65">NODE</dt>
+              <dd className="text-[#E2FDE9]">{persona.name}</dd>
+            </div>
+            <div className="py-2.5 flex justify-between gap-4">
+              <dt className="text-[#6EE7B7]/65">PROMPTS</dt>
+              <dd className="text-[#E2FDE9] tabular-nums">05</dd>
+            </div>
+            <div className="py-2.5 flex justify-between gap-4">
+              <dt className="text-[#6EE7B7]/65">COST</dt>
+              <dd className="text-[#F59E0B] tabular-nums">50 CR</dd>
+            </div>
+            {userData && (
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-[#6EE7B7]/65">BALANCE</dt>
+                <dd className="text-[#22C55E] font-bold tabular-nums text-glow">
+                  {userData.credits} CR
+                </dd>
+              </div>
+            )}
+          </dl>
+
+          <button
+            type="button"
+            disabled={isLoading || !role.trim()}
+            onClick={handleStart}
+            className="w-full py-3 px-4 rounded bg-[#22C55E] hover:bg-[#4ADE80] text-[#040706] text-xs font-bold tracking-wider uppercase transition-all disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer glow-green"
+          >
+            <span>
+              {isLoading
+                ? "INITIALIZING..."
+                : userData
+                  ? ">_ EXECUTE_INTERVIEW"
+                  : "AUTH_REQUIRED"}
+            </span>
+            <ArrowRight size={14} />
+          </button>
+
+          <p className="text-[10px] text-[#4B6356] leading-relaxed">
+            // Speech playback and microphone dictation are optional; keyboard input is always enabled.
+          </p>
+        </aside>
       </div>
 
       <AuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} />

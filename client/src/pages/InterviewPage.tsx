@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { Navbar } from "../components/Navbar.tsx";
 import { Footer } from "../components/Footer.tsx";
+import { CyberBackground } from "../components/CyberBackground.tsx";
 import { Step1SetUp } from "../components/Step1SetUp.tsx";
 import { Step2Interview } from "../components/Step2Interview.tsx";
 import { Step3Report } from "../components/Step3Report.tsx";
-import { InterviewSession } from "../services/api.ts";
+import type { InterviewSession } from "../services/api.ts";
 
 export default function InterviewPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -26,10 +27,11 @@ export default function InterviewPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-between">
+    <div className="min-h-screen bg-[#040706] text-[#E2FDE9] flex flex-col relative scanlines">
+      <CyberBackground rainOpacity={0.18} />
       <Navbar />
 
-      <main className="flex-1">
+      <main className="relative z-10 flex-1">
         {step === 1 && <Step1SetUp onStart={handleStartSession} />}
         {step === 2 && sessionData && (
           <Step2Interview interviewData={sessionData} onFinish={handleFinishSession} />

@@ -1,24 +1,9 @@
-import React, { useEffect } from "react";
+import React from "react";
 import { useNavigate } from "react-router-dom";
-import { InterviewSession } from "../services/api.ts";
-import confetti from "canvas-confetti";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import {
-  Award,
-  Download,
-  RotateCcw,
-  History,
-  CheckCircle2,
-  AlertTriangle,
-  Sparkles,
-  TrendingUp,
-  Brain,
-  MessageSquare,
-  ShieldCheck,
-  ChevronRight,
-  BookOpen
-} from "lucide-react";
+import { Download, RotateCcw, ArrowLeft } from "lucide-react";
+import type { InterviewSession } from "../services/api.ts";
 
 interface Step3ReportProps {
   report: InterviewSession;
@@ -28,383 +13,265 @@ interface Step3ReportProps {
 export const Step3Report: React.FC<Step3ReportProps> = ({ report, onRetake }) => {
   const navigate = useNavigate();
 
-  // Fire celebratory confetti on mount
-  useEffect(() => {
-    confetti({
-      particleCount: 80,
-      spread: 70,
-      origin: { y: 0.6 }
-    });
-  }, []);
-
   const finalScore = report.finalScore ?? 8.0;
   const confidence = report.confidence ?? 8.0;
   const communication = report.communication ?? 8.0;
   const correctness = report.correctness ?? 8.0;
   const questions = report.questions || [];
 
-  // Performance grade
   let grade = "A";
-  let gradeColor = "text-emerald-400";
-  let statusText = "Ready for Tech Hiring";
-  let advice = "Outstanding demonstration of core concepts and communication clarity. Continue reinforcing real-world distributed architectures.";
+  let verdict = "STRONG_READINESS";
+  let summary =
+    "Solid command of technical concepts and clear delivery. Continue practicing trade-off analysis under strict time limits.";
 
   if (finalScore >= 8.5) {
     grade = "A+";
-    gradeColor = "text-emerald-400";
-    statusText = "Senior Ready / Top 5%";
-    advice = "Exceptional interview presence. Excellent balance of technical precision, structured thought, and clear voice delivery.";
+    verdict = "EXCEEDS_HIRING_BAR";
+    summary =
+      "Consistent technical precision, structured reasoning, and concise verbal delivery across difficulty tiers.";
   } else if (finalScore >= 7.0) {
     grade = "B+";
-    gradeColor = "text-teal-400";
-    statusText = "Solid Candidate Foundation";
-    advice = "Strong foundation demonstrated. To reach the next level, elaborate more on trade-offs and alternative implementation strategies.";
+    verdict = "MEETS_EXPECTATIONS";
+    summary =
+      "Good fundamentals demonstrated. Strengthen answers further by detailing failure modes, metrics, and edge cases.";
   } else {
     grade = "C";
-    gradeColor = "text-amber-400";
-    statusText = "Needs Guided Revision";
-    advice = "Review foundational core concepts and practice speaking aloud in structured bullet points to enhance confidence.";
+    verdict = "NEEDS_DRILL";
+    summary =
+      "Revisit core fundamentals and organize answers into clear steps: context, design choice, and trade-offs.";
   }
 
-  // Official PDF Generation
   const handleDownloadPDF = () => {
     const doc = new jsPDF();
     const margin = 14;
 
-    // Branded Header
-    doc.setFillColor(15, 23, 42); // slate-900
-    doc.rect(0, 0, 210, 36, "F");
+    doc.setFillColor(4, 7, 6);
+    doc.rect(0, 0, 210, 34, "F");
 
-    doc.setTextColor(255, 255, 255);
+    doc.setTextColor(34, 197, 94);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(20);
-    doc.text("MockInterviewHub - Candidate Evaluation Report", margin, 20);
+    doc.setFontSize(18);
+    doc.text("MockInterviewHub — Evaluation Report", margin, 18);
 
-    doc.setFontSize(10);
-    doc.setTextColor(16, 185, 129); // emerald-500
-    doc.text(`Official Academic & Performance Assessment Report • Generated: ${new Date().toLocaleDateString()}`, margin, 28);
+    doc.setFontSize(9.5);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(134, 239, 172);
+    doc.text(
+      `Generated ${new Date().toLocaleDateString()} · ${report.role} · ${report.mode} Track`,
+      margin,
+      26
+    );
 
-    let currentY = 46;
-
-    // Overview Card
-    doc.setDrawColor(226, 232, 240);
-    doc.setFillColor(248, 250, 252);
-    doc.roundedRect(margin, currentY, 182, 38, 3, 3, "FD");
-
-    doc.setTextColor(15, 23, 42);
-    doc.setFontSize(12);
+    let y = 46;
+    doc.setTextColor(17, 24, 39);
     doc.setFont("helvetica", "bold");
-    doc.text("Candidate & Session Details", margin + 6, currentY + 10);
+    doc.setFontSize(11);
+    doc.text("Session Overview", margin, y);
 
+    y += 7;
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9.5);
     doc.setTextColor(71, 85, 105);
-    doc.text(`Target Role: ${report.role}`, margin + 6, currentY + 20);
-    doc.text(`Experience: ${report.experience}`, margin + 6, currentY + 28);
-    doc.text(`Mode: ${report.mode}`, margin + 70, currentY + 20);
-    doc.text(`Interviewer: ${report.interviewer || "AI Evaluator"}`, margin + 70, currentY + 28);
-    doc.text(`Overall Score: ${finalScore}/10 (${statusText})`, margin + 125, currentY + 20);
-    doc.text(`Grade Awarded: ${grade}`, margin + 125, currentY + 28);
+    doc.text(`Role: ${report.role}`, margin, y);
+    doc.text(`Experience: ${report.experience}`, margin + 90, y);
+    y += 6;
+    doc.text(`Interviewer: ${report.interviewer || "Panel Interviewer"}`, margin, y);
+    doc.text(`Overall Score: ${finalScore}/10 (Grade ${grade})`, margin + 90, y);
+    y += 6;
+    doc.text(
+      `Correctness: ${correctness}/10   ·   Communication: ${communication}/10   ·   Confidence: ${confidence}/10`,
+      margin,
+      y
+    );
 
-    currentY += 46;
-
-    // Skill Metrics
+    y += 10;
+    doc.setTextColor(17, 24, 39);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
-    doc.setTextColor(15, 23, 42);
-    doc.text("Core Competency Metrics (Scale 0-10)", margin, currentY);
-
-    currentY += 6;
-    doc.setFillColor(241, 245, 249);
-    doc.roundedRect(margin, currentY, 182, 18, 2, 2, "F");
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
-    doc.setTextColor(30, 41, 59);
-    doc.text(`Technical Correctness: ${correctness}/10`, margin + 6, currentY + 11);
-    doc.text(`Communication Clarity: ${communication}/10`, margin + 68, currentY + 11);
-    doc.text(`Confidence & Delivery: ${confidence}/10`, margin + 130, currentY + 11);
-
-    currentY += 26;
-
-    // Evaluator Advice
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.setTextColor(15, 23, 42);
-    doc.text("Evaluator Feedback & Recommendation", margin, currentY);
-
-    currentY += 4;
+    doc.text("Summary Note", margin, y);
+    y += 6;
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-    doc.setTextColor(51, 65, 85);
-    const splitAdvice = doc.splitTextToSize(advice, 182);
-    doc.text(splitAdvice, margin, currentY + 6);
+    doc.setFontSize(9.5);
+    doc.setTextColor(55, 65, 81);
+    doc.text(doc.splitTextToSize(summary, 182), margin, y);
 
-    currentY += 18;
-
-    // Question Breakdown Table
     autoTable(doc, {
-      startY: currentY,
+      startY: y + 14,
       margin: { left: margin, right: margin },
-      head: [["#", "Question Prompt", "Score", "Evaluator Feedback"]],
+      head: [["#", "Question", "Score", "Feedback"]],
       body: questions.map((q, idx) => [
         `${idx + 1}`,
         q.question,
         `${q.score ?? 8}/10`,
-        q.feedback || "Good response demonstrating familiarity with fundamental concepts."
+        q.feedback || "Solid response.",
       ]),
-      styles: {
-        fontSize: 8.5,
-        cellPadding: 4,
-        valign: "top"
-      },
-      headStyles: {
-        fillColor: [16, 185, 129],
-        textColor: 255,
-        fontStyle: "bold"
-      },
+      styles: { fontSize: 8.5, cellPadding: 4, valign: "top", textColor: [30, 41, 59] },
+      headStyles: { fillColor: [16, 185, 129], textColor: 255, fontStyle: "bold" },
       columnStyles: {
         0: { cellWidth: 10, halign: "center" },
-        1: { cellWidth: 70 },
+        1: { cellWidth: 74 },
         2: { cellWidth: 20, halign: "center" },
-        3: { cellWidth: 82 }
+        3: { cellWidth: 78 },
       },
-      alternateRowStyles: {
-        fillColor: [248, 250, 252]
-      }
+      alternateRowStyles: { fillColor: [240, 253, 244] },
     });
 
     doc.save(`MockInterviewHub_Report_${report.role.replace(/\s+/g, "_")}.pdf`);
   };
 
+  const radius = 44;
+  const circumference = 2 * Math.PI * radius;
+
   return (
-    <div className="w-full max-w-7xl mx-auto py-8 sm:py-12 px-4 sm:px-6">
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8 pb-6 border-b border-slate-800">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 space-y-10 font-mono">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#10B981]/25">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold mb-2">
-            <Sparkles size={14} /> Official Performance Assessment
-          </div>
-          <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
-            Interview Analytics & Scorecard
+          <p className="text-[11px] text-[#22D3EE] tracking-widest">
+            // DEBRIEF_REPORT · {report.mode.toUpperCase()} · {new Date(report.createdAt).toLocaleDateString()}
+          </p>
+          <h1 className="text-3xl font-bold tracking-tight text-[#E2FDE9] font-sans mt-1">
+            {report.role}
           </h1>
-          <p className="text-slate-400 text-xs sm:text-sm mt-1">
-            {report.role} &bull; {report.experience} &bull; {report.mode} Track
+          <p className="text-xs text-[#6EE7B7]/70 mt-1">
+            {report.experience} · {report.interviewer}
           </p>
         </div>
 
-        {/* Action buttons */}
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={handleDownloadPDF}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition"
-          >
-            <Download size={15} /> Download Official PDF Report
-          </button>
-
-          <button
-            type="button"
-            onClick={() => (onRetake ? onRetake() : navigate("/interview"))}
-            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs flex items-center gap-1.5 transition"
-          >
-            <RotateCcw size={14} /> Retake
-          </button>
-
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => navigate("/history")}
-            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs flex items-center gap-1.5 transition"
+            className="px-4 py-2 rounded border border-[#10B981]/35 hover:border-[#22D3EE] text-[11px] font-semibold text-[#86EFAC] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <History size={14} /> All Sessions
+            <ArrowLeft size={14} />
+            <span>LOGS</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => (onRetake ? onRetake() : navigate("/interview"))}
+            className="px-4 py-2 rounded border border-[#10B981]/35 hover:border-[#22D3EE] text-[11px] font-semibold text-[#86EFAC] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <RotateCcw size={14} />
+            <span>NEW_RUN</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadPDF}
+            className="px-4 py-2 rounded bg-[#22C55E] hover:bg-[#4ADE80] text-[#040706] text-[11px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer glow-green"
+          >
+            <Download size={14} />
+            <span>EXPORT_PDF</span>
           </button>
         </div>
       </div>
 
-      {/* Top Cards: Score Gauge + Skill Metrics + Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        {/* Card 1: Score Gauge */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center shadow-xl flex flex-col items-center justify-center">
-          <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
-            Overall Score
-          </span>
-
-          <div className="relative w-32 h-32 flex items-center justify-center">
-            {/* SVG circle */}
-            <svg className="w-full h-full transform -rotate-90">
+      {/* Overview row */}
+      <div className="hud-panel rounded-lg p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-8 items-center animate-pulse-border">
+        <div className="md:col-span-3 flex items-center gap-5 md:flex-col md:text-center">
+          <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+            <svg className="w-full h-full -rotate-90" viewBox="0 0 112 112">
+              <circle cx="56" cy="56" r={radius} stroke="#10B98122" strokeWidth="6" fill="none" />
               <circle
-                cx="64"
-                cy="64"
-                r="52"
-                stroke="currentColor"
-                strokeWidth="8"
-                className="text-slate-800"
-                fill="transparent"
-              />
-              <circle
-                cx="64"
-                cy="64"
-                r="52"
-                stroke="#10b981"
-                strokeWidth="8"
-                fill="transparent"
-                strokeDasharray={2 * Math.PI * 52}
-                strokeDashoffset={(2 * Math.PI * 52) * (1 - finalScore / 10)}
+                cx="56"
+                cy="56"
+                r={radius}
+                stroke="#22C55E"
+                strokeWidth="6"
+                fill="none"
+                strokeDasharray={circumference}
+                strokeDashoffset={circumference * (1 - finalScore / 10)}
                 strokeLinecap="round"
-                className="transition-all duration-1000"
+                style={{ filter: "drop-shadow(0 0 8px #22C55E)" }}
               />
             </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-3xl font-black text-white font-mono">{finalScore}</span>
-              <span className="text-xs text-slate-400">out of 10</span>
+            <div className="absolute flex flex-col items-center">
+              <span className="text-2xl font-bold text-[#22C55E] tabular-nums text-glow">
+                {finalScore}
+              </span>
+              <span className="text-[10px] text-[#6EE7B7]/65">/10</span>
             </div>
           </div>
-
-          <div className="mt-4">
-            <span className={`text-base font-bold ${gradeColor}`}>{statusText}</span>
-            <div className="mt-1 text-xs text-slate-400">Grade: {grade}</div>
-          </div>
-        </div>
-
-        {/* Card 2: Skill Competencies */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl flex flex-col justify-center">
-          <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-            <Brain size={16} className="text-emerald-400" />
-            Core Competency Breakdown
-          </h3>
-
-          <div className="space-y-4 text-xs">
-            {/* Metric 1 */}
-            <div>
-              <div className="flex justify-between text-slate-300 mb-1">
-                <span>Technical Correctness</span>
-                <span className="font-bold text-emerald-400">{correctness}/10</span>
-              </div>
-              <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-500 rounded-full transition-all duration-1000"
-                  style={{ width: `${correctness * 10}%` }}
-                ></div>
-              </div>
-            </div>
-
-            {/* Metric 2 */}
-            <div>
-              <div className="flex justify-between text-slate-300 mb-1">
-                <span>Communication Clarity</span>
-                <span className="font-bold text-teal-400">{communication}/10</span>
-              </div>
-              <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-teal-500 rounded-full transition-all duration-1000"
-                  style={{ width: `${communication * 10}%` }}
-                ></div>
-              </div>
-            </div>
-
-            {/* Metric 3 */}
-            <div>
-              <div className="flex justify-between text-slate-300 mb-1">
-                <span>Confidence & Fluency</span>
-                <span className="font-bold text-emerald-400">{confidence}/10</span>
-              </div>
-              <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-400 rounded-full transition-all duration-1000"
-                  style={{ width: `${confidence * 10}%` }}
-                ></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Evaluator Recommendation */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl flex flex-col justify-between">
           <div>
-            <h3 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
-              <Award size={16} className="text-emerald-400" />
-              Instructor & AI Evaluation
-            </h3>
-            <p className="text-xs text-slate-300 leading-relaxed bg-slate-800/60 p-4 rounded-2xl border border-slate-700/60">
-              &ldquo;{advice}&rdquo;
-            </p>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-            <span>Interviewer: {report.interviewer || "Senior Lead"}</span>
-            <span className="text-emerald-400 font-semibold flex items-center gap-1">
-              <ShieldCheck size={14} /> Verified Assessment
-            </span>
+            <div className="text-xs font-bold text-[#22D3EE] tracking-wider">{verdict}</div>
+            <div className="text-[11px] text-[#86EFAC] mt-0.5">GRADE::{grade}</div>
           </div>
         </div>
-      </div>
 
-      {/* Question-by-Question Deep Dive */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
-        <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-800">
-          <div>
-            <h3 className="text-lg font-bold text-white flex items-center gap-2">
-              <MessageSquare size={18} className="text-emerald-400" />
-              Detailed Question-by-Question Analysis
-            </h3>
-            <p className="text-xs text-slate-400 mt-1">
-              Review your submitted answers, AI evaluator feedback, and benchmark scoring.
-            </p>
-          </div>
-          <span className="text-xs bg-slate-800 text-slate-300 px-3 py-1 rounded-full font-semibold">
-            {questions.length} Questions Evaluated
-          </span>
-        </div>
-
-        <div className="space-y-6">
-          {questions.map((q, idx) => (
-            <div
-              key={idx}
-              className="p-5 sm:p-6 rounded-2xl bg-slate-800/40 border border-slate-700/60 space-y-4 hover:border-slate-600 transition"
-            >
-              {/* Question header */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 font-bold text-xs flex items-center justify-center">
-                    {idx + 1}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                    {q.difficulty} Complexity Question
-                  </span>
-                </div>
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 w-fit">
-                  Score: {q.score ?? 8}/10
+        <div className="md:col-span-5 space-y-4">
+          {[
+            { label: "TECHNICAL_CORRECTNESS", value: correctness, bar: "bg-[#22C55E]" },
+            { label: "COMMUNICATION_CLARITY", value: communication, bar: "bg-[#22D3EE]" },
+            { label: "CONFIDENCE_PACING", value: confidence, bar: "bg-[#10B981]" },
+          ].map((metric) => (
+            <div key={metric.label} className="space-y-1.5">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-[#86EFAC]/80">{metric.label}</span>
+                <span className="font-bold text-[#E2FDE9] tabular-nums">
+                  {metric.value}/10
                 </span>
               </div>
-
-              {/* Prompt */}
-              <h4 className="text-sm sm:text-base font-bold text-white leading-snug">
-                {q.question}
-              </h4>
-
-              {/* Candidate answer */}
-              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Candidate Recorded Answer:
-                </span>
-                <p className="text-xs text-slate-200 leading-relaxed font-mono">
-                  {q.answer ? `"${q.answer}"` : "Candidate did not record an answer."}
-                </p>
-              </div>
-
-              {/* AI Feedback */}
-              <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30">
-                <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block mb-1 flex items-center gap-1">
-                  <Sparkles size={12} /> AI Evaluator Feedback:
-                </span>
-                <p className="text-xs text-emerald-200 leading-relaxed">
-                  {q.feedback || "Solid answer demonstrating good comprehension of software development standards."}
-                </p>
+              <div className="h-2 w-full rounded bg-[#040706] border border-[#10B981]/20 overflow-hidden">
+                <div
+                  className={`h-full rounded ${metric.bar} shadow-[0_0_12px_rgba(34,197,94,0.6)] transition-all duration-700`}
+                  style={{ width: `${metric.value * 10}%` }}
+                />
               </div>
             </div>
           ))}
         </div>
+
+        <div className="md:col-span-4 md:pl-8 md:border-l border-[#10B981]/20 space-y-2">
+          <h2 className="text-[11px] font-bold text-[#22D3EE] tracking-widest">// EVALUATOR_NOTE</h2>
+          <p className="text-xs text-[#86EFAC]/80 leading-relaxed">{summary}</p>
+        </div>
       </div>
+
+      {/* Question Breakdown */}
+      <section className="hud-panel rounded-lg overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#10B981]/20 flex items-center justify-between bg-[#040706]/60">
+          <h2 className="text-xs font-bold text-[#22C55E] tracking-widest">
+            &gt; QUESTION_TRACE_DUMP
+          </h2>
+          <span className="text-[11px] text-[#22D3EE] tabular-nums">
+            {questions.length} ENTRIES
+          </span>
+        </div>
+
+        <div className="divide-y divide-[#10B981]/15">
+          {questions.map((q, idx) => (
+            <article key={idx} className="p-6 sm:p-8 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+                <div className="text-[11px] text-[#22D3EE] uppercase">
+                  Q0{idx + 1} · {q.difficulty}_DIFFICULTY
+                </div>
+                <div className="text-sm font-bold text-[#22C55E] tabular-nums text-glow">
+                  {q.score ?? 8}/10
+                </div>
+              </div>
+
+              <h3 className="text-base font-bold text-[#E2FDE9] leading-snug font-sans">
+                {q.question}
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-1 text-xs">
+                <div className="p-4 rounded bg-[#040706] border border-[#10B981]/20">
+                  <div className="text-[10px] text-[#6EE7B7]/65 mb-1.5">RECORDED_INPUT</div>
+                  <p className="text-[#E2FDE9]/85 leading-relaxed">
+                    {q.answer || "No response recorded."}
+                  </p>
+                </div>
+                <div className="p-4 rounded bg-[#040706] border border-[#06B6D4]/25">
+                  <div className="text-[10px] text-[#22D3EE] mb-1.5">EVALUATOR_OUTPUT</div>
+                  <p className="text-[#86EFAC]/85 leading-relaxed">
+                    {q.feedback || "Clear foundational answer."}
+                  </p>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };

@@ -1,62 +1,94 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useSelector } from "react-redux";
+import { Loader2, AlertCircle } from "lucide-react";
+import type { RootState } from "../redux/store.ts";
 import { Navbar } from "../components/Navbar.tsx";
 import { Footer } from "../components/Footer.tsx";
+import { CyberBackground } from "../components/CyberBackground.tsx";
+import { AuthModal } from "../components/AuthModal.tsx";
 import { Step3Report } from "../components/Step3Report.tsx";
-import { api, InterviewSession } from "../services/api.ts";
-import { ArrowLeft, Loader2, AlertCircle } from "lucide-react";
+import { api, type InterviewSession } from "../services/api.ts";
 
 export default function InterviewReport() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { userData } = useSelector((state: RootState) => state.user);
+
   const [report, setReport] = useState<InterviewSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   useEffect(() => {
-    const fetchReport = async () => {
-      if (!id) return;
-      try {
-        const data = await api.getReport(id);
-        setReport(data);
-      } catch (err) {
-        console.error("Failed to fetch report", err);
-      } finally {
-        setLoading(false);
-      }
+    if (!id || !userData) {
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    api
+      .getReport(id)
+      .then((data) => {
+        if (active) setReport(data);
+      })
+      .catch(() => {
+        if (active) setReport(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
     };
-    fetchReport();
-  }, [id]);
+  }, [id, userData]);
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-between">
+    <div className="min-h-screen bg-[#040706] text-[#E2FDE9] flex flex-col relative scanlines">
+      <CyberBackground rainOpacity={0.18} />
       <Navbar />
 
-      <main className="flex-1">
-        {loading ? (
-          <div className="min-h-[60vh] flex flex-col items-center justify-center text-slate-400">
-            <Loader2 className="w-8 h-8 animate-spin text-emerald-400 mb-3" />
-            <p className="text-sm">Loading Interview Evaluation Report...</p>
+      <main className="relative z-10 flex-1 font-mono">
+        {!userData ? (
+          <div className="max-w-md mx-auto my-20 p-8 hud-panel rounded-lg text-center">
+            <h1 className="text-lg font-bold text-[#E2FDE9] font-sans">AUTH_REQUIRED</h1>
+            <p className="text-xs text-[#86EFAC]/70 mt-2 mb-6">
+              Authenticate with your JWT account to inspect this evaluation dump.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAuthModal(true)}
+              className="px-5 py-2.5 rounded bg-[#22C55E] hover:bg-[#4ADE80] text-[#040706] text-xs font-bold cursor-pointer glow-green"
+            >
+              &gt;_ SIGN_IN
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="min-h-[55vh] flex flex-col items-center justify-center text-[#6EE7B7]">
+            <Loader2 className="w-6 h-6 animate-spin text-[#22C55E] mb-3" />
+            <p className="text-xs tracking-widest">DECRYPTING_REPORT...</p>
           </div>
         ) : report ? (
           <Step3Report report={report} />
         ) : (
-          <div className="max-w-md mx-auto my-20 p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center text-slate-300">
-            <AlertCircle className="w-12 h-12 text-amber-400 mx-auto mb-3" />
-            <h3 className="text-lg font-bold text-white mb-2">Report Not Found</h3>
-            <p className="text-xs text-slate-400 mb-6">
-              The requested interview session ID does not exist or has expired.
+          <div className="max-w-md mx-auto my-20 p-8 hud-panel rounded-lg text-center">
+            <AlertCircle className="w-8 h-8 text-[#F59E0B] mx-auto mb-3" />
+            <h1 className="text-lg font-bold text-[#E2FDE9] font-sans">404_REPORT_NOT_FOUND</h1>
+            <p className="text-xs text-[#86EFAC]/70 mt-2 mb-6">
+              This session does not exist or belongs to a different operator.
             </p>
             <button
+              type="button"
               onClick={() => navigate("/history")}
-              className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition"
+              className="px-5 py-2.5 rounded bg-[#22C55E] hover:bg-[#4ADE80] text-[#040706] text-xs font-bold cursor-pointer glow-green"
             >
-              Back to History
+              &lt;- BACK_TO_LOGS
             </button>
           </div>
         )}
       </main>
 
       <Footer />
+      <AuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} />
     </div>
   );
 }

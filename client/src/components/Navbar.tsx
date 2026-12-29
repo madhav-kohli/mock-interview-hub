@@ -1,26 +1,28 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { RootState } from "../redux/store.ts";
-import { setUserData, updateCredits } from "../redux/userSlice.ts";
-import { api } from "../services/api.ts";
-import { AuthModal } from "./AuthModal.tsx";
-import { TeacherRubricModal } from "./TeacherRubricModal.tsx";
 import {
-  Bot,
-  Coins,
-  Plus,
-  LogOut,
-  History,
-  GraduationCap,
-  Sparkles,
   ChevronDown,
-  Award,
-  UserCheck,
+  LogOut,
+  ShieldCheck,
+  History,
   CreditCard,
   Menu,
-  X
+  X,
+  Terminal,
 } from "lucide-react";
+import type { RootState } from "../redux/store.ts";
+import { clearSession } from "../redux/userSlice.ts";
+import { api } from "../services/api.ts";
+import { AuthModal } from "./AuthModal.tsx";
+import { SessionModal } from "./SessionModal.tsx";
+
+const NAV_LINKS = [
+  { to: "/", label: "HOME" },
+  { to: "/interview", label: "PRACTICE" },
+  { to: "/history", label: "HISTORY" },
+  { to: "/pricing", label: "CREDITS" },
+];
 
 export const Navbar: React.FC = () => {
   const { userData } = useSelector((state: RootState) => state.user);
@@ -29,310 +31,201 @@ export const Navbar: React.FC = () => {
   const location = useLocation();
 
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [showRubricModal, setShowRubricModal] = useState(false);
-  const [showUserDropdown, setShowUserDropdown] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showSessionModal, setShowSessionModal] = useState(false);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
 
-  const handleLogout = async () => {
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setShowDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  const handleSignOut = async () => {
     await api.logout();
-    dispatch(setUserData(null));
-    setShowUserDropdown(false);
+    dispatch(clearSession());
+    setShowDropdown(false);
     navigate("/");
   };
 
-  const handleQuickAddCredits = async () => {
-    const updated = await api.addCredits(100);
-    if (updated) {
-      dispatch(updateCredits(updated.credits));
-    }
-  };
-
-  const handleSwitchToTeacher = async () => {
-    const teacherUser = await api.quickDemoLogin("teacher");
-    dispatch(setUserData(teacherUser));
-    setShowUserDropdown(false);
-  };
-
-  const isTeacher = userData?.role?.toLowerCase().includes("faculty") || userData?.role?.toLowerCase().includes("evaluator");
-
   return (
     <>
-      <header className="sticky top-0 z-50 w-full backdrop-blur-xl bg-slate-950/80 border-b border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20">
-            {/* Logo */}
-            <div className="flex items-center gap-6 lg:gap-8">
-              <Link to="/" className="flex items-center gap-3 group">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/20 group-hover:scale-105 transition">
-                  <Bot size={22} className="stroke-[2.5]" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-lg sm:text-xl text-white tracking-tight">
-                      MockInterview<span className="text-emerald-400">Hub</span>
-                    </span>
-                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 uppercase tracking-wider">
-                      AI Studio
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-400 block -mt-0.5">
-                    Smart Voice & Technical Prep
-                  </span>
-                </div>
-              </Link>
+      <header className="sticky top-0 z-50 w-full bg-[#040706]/85 backdrop-blur-md border-b border-[#10B981]/25 shadow-[0_6px_30px_-14px_rgba(16,185,129,0.35)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+          {/* Zone 1: Cyber Wordmark */}
+          <Link
+            to="/"
+            className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-[#E2FDE9] whitespace-nowrap shrink-0 group"
+          >
+            <span className="w-8 h-8 rounded bg-[#07110C] border border-[#22C55E]/60 flex items-center justify-center shadow-[0_0_12px_rgba(34,197,94,0.3)] group-hover:shadow-[0_0_20px_rgba(34,197,94,0.6)] transition-shadow">
+              <Terminal size={16} className="text-[#22C55E]" />
+            </span>
+            <span className="font-mono">
+              <span className="text-[#E2FDE9] group-hover:text-white transition-colors">
+                MockInterview
+              </span>
+              <span className="text-[#22C55E] text-glow">Hub</span>
+              <span className="text-[#22C55E] cursor-blink ml-0.5">_</span>
+            </span>
+          </Link>
 
-              {/* Desktop Nav Links */}
-              <nav className="hidden lg:flex items-center gap-1">
+          {/* Zone 2: Terminal Navigation */}
+          <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
+            {NAV_LINKS.map((item) => {
+              const active = location.pathname === item.to;
+              return (
                 <Link
-                  to="/"
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition ${
-                    location.pathname === "/"
-                      ? "text-emerald-400 bg-emerald-500/10"
-                      : "text-slate-300 hover:text-white hover:bg-slate-800/50"
+                  key={item.to}
+                  to={item.to}
+                  className={`px-3.5 py-2 font-mono text-xs tracking-wider border-b-2 transition-all whitespace-nowrap shrink-0 ${
+                    active
+                      ? "border-[#22C55E] text-[#86EFAC] bg-[#10B981]/10 text-glow"
+                      : "border-transparent text-[#6EE7B7]/65 hover:text-[#E2FDE9] hover:bg-[#10B981]/5"
                   }`}
                 >
-                  Home
+                  <span className={active ? "text-[#22C55E] mr-1" : "opacity-40 mr-1"}>./</span>
+                  {item.label}
                 </Link>
-                <Link
-                  to="/interview"
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-                    location.pathname === "/interview"
-                      ? "text-emerald-400 bg-emerald-500/10"
-                      : "text-slate-300 hover:text-white hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Sparkles size={14} /> Practice Studio
-                </Link>
-                <Link
-                  to="/history"
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-                    location.pathname === "/history"
-                      ? "text-emerald-400 bg-emerald-500/10"
-                      : "text-slate-300 hover:text-white hover:bg-slate-800/50"
-                  }`}
-                >
-                  <History size={14} /> History
-                </Link>
-                <Link
-                  to="/pricing"
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
-                    location.pathname === "/pricing"
-                      ? "text-emerald-400 bg-emerald-500/10"
-                      : "text-slate-300 hover:text-white hover:bg-slate-800/50"
-                  }`}
-                >
-                  <CreditCard size={14} /> Pricing
-                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Auth Control */}
+          <div className="flex items-center gap-2 shrink-0">
+            {userData ? (
+              <div className="relative" ref={dropdownRef}>
                 <button
                   type="button"
-                  onClick={() => setShowRubricModal(true)}
-                  className="px-3 py-2 rounded-xl text-xs font-semibold text-teal-300 bg-teal-500/10 hover:bg-teal-500/20 border border-teal-500/20 transition flex items-center gap-1.5 ml-1 cursor-pointer"
+                  onClick={() => setShowDropdown((prev) => !prev)}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded bg-[#07110C] border border-[#22C55E]/40 hover:border-[#22D3EE] transition-all text-xs font-mono text-[#E2FDE9] cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_12px_rgba(16,185,129,0.18)]"
                 >
-                  <Award size={14} /> Teacher Rubric
-                </button>
-              </nav>
-            </div>
-
-            {/* Right side controls */}
-            <div className="flex items-center gap-3">
-              {/* Credits counter */}
-              <div className="relative group">
-                <Link
-                  to="/pricing"
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-700 hover:border-emerald-500/50 transition text-xs font-semibold text-slate-200"
-                >
-                  <Coins size={15} className="text-amber-400" />
-                  <span>{userData?.credits ?? 100}</span>
-                  <span className="text-slate-400 font-normal hidden sm:inline">Credits</span>
-                  <span className="w-5 h-5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-400 flex items-center justify-center ml-1">
-                    <Plus size={12} />
+                  <span className="w-2 h-2 rounded-full bg-[#22C55E] animate-pulse" />
+                  <span className="hidden sm:inline max-w-[130px] truncate text-[#86EFAC]">
+                    {userData.name}
                   </span>
-                </Link>
+                  <span className="text-[#22D3EE] tabular-nums">{userData.credits}CR</span>
+                  <ChevronDown size={13} className="text-[#6EE7B7]/70" />
+                </button>
+
+                {showDropdown && (
+                  <div className="absolute right-0 mt-2 w-64 rounded bg-[#060C09]/95 backdrop-blur-md border border-[#22C55E]/40 shadow-[0_14px_40px_rgba(0,0,0,0.85),0_0_24px_rgba(16,185,129,0.2)] py-1.5 z-50 font-mono">
+                    <div className="px-4 py-3 border-b border-[#10B981]/20">
+                      <p className="text-xs font-semibold text-[#E2FDE9] truncate">
+                        {userData.name}
+                      </p>
+                      <p className="text-[11px] text-[#6EE7B7]/60 truncate">{userData.email}</p>
+                      <div className="mt-2.5 flex items-center justify-between text-[11px]">
+                        <span className="text-[#22D3EE]">ROLE::{userData.role.toUpperCase()}</span>
+                        <span className="text-[#86EFAC] tabular-nums">
+                          {userData.credits} CR
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="py-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDropdown(false);
+                          setShowSessionModal(true);
+                        }}
+                        className="w-full px-4 py-2 text-left text-[11px] text-[#E2FDE9] hover:bg-[#10B981]/15 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <ShieldCheck size={14} className="text-[#22C55E]" />
+                        <span>JWT_SESSION_INSPECT</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDropdown(false);
+                          navigate("/history");
+                        }}
+                        className="w-full px-4 py-2 text-left text-[11px] text-[#E2FDE9] hover:bg-[#10B981]/15 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <History size={14} className="text-[#22D3EE]" />
+                        <span>SESSION_LOGS</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDropdown(false);
+                          navigate("/pricing");
+                        }}
+                        className="w-full px-4 py-2 text-left text-[11px] text-[#E2FDE9] hover:bg-[#10B981]/15 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <CreditCard size={14} className="text-[#22D3EE]" />
+                        <span>CREDIT_MODULES</span>
+                      </button>
+                    </div>
+
+                    <div className="border-t border-[#10B981]/20 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="w-full px-4 py-2 text-left text-[11px] text-[#FB7185] hover:bg-[#F43F5E]/15 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <LogOut size={14} />
+                        <span>REVOKE_&_DISCONNECT</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-
-              {/* User Profile / Auth State */}
-              {userData ? (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowUserDropdown(!showUserDropdown)}
-                    className="flex items-center gap-2 p-1.5 sm:px-3 sm:py-1.5 rounded-full bg-slate-900 border border-slate-700 hover:border-slate-600 transition cursor-pointer"
-                  >
-                    <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-slate-950 font-bold text-xs uppercase shadow-sm overflow-hidden">
-                      {userData.avatar ? (
-                        <img src={userData.avatar} alt={userData.name} className="w-full h-full object-cover" />
-                      ) : (
-                        userData.name.charAt(0)
-                      )}
-                    </div>
-                    <span className="text-xs font-medium text-slate-200 hidden md:inline max-w-[120px] truncate">
-                      {userData.name}
-                    </span>
-                    <ChevronDown size={14} className="text-slate-400 hidden sm:inline" />
-                  </button>
-
-                  {/* Dropdown Menu */}
-                  {showUserDropdown && (
-                    <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-slate-900 border border-slate-800 p-2 shadow-2xl z-50 text-slate-200 text-xs">
-                      <div className="p-3 border-b border-slate-800">
-                        <div className="flex items-center gap-2 mb-1">
-                          <p className="font-bold text-sm text-white truncate">{userData.name}</p>
-                          {isTeacher && (
-                            <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-emerald-500/20 text-emerald-300">
-                              Faculty
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-slate-400 text-[11px] truncate">{userData.email}</p>
-                        <div className="mt-2.5 flex items-center justify-between text-[11px] bg-slate-800/80 p-2 rounded-xl">
-                          <span className="text-slate-400">Available Credits:</span>
-                          <span className="font-bold text-emerald-400 flex items-center gap-1">
-                            <Coins size={12} className="text-amber-400" /> {userData.credits}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="p-1 space-y-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowUserDropdown(false);
-                            navigate("/history");
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white transition text-left cursor-pointer"
-                        >
-                          <History size={14} className="text-emerald-400" />
-                          <span>Interview History & Reports</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowUserDropdown(false);
-                            navigate("/pricing");
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white transition text-left cursor-pointer"
-                        >
-                          <CreditCard size={14} className="text-teal-400" />
-                          <span>Add More Credits</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handleQuickAddCredits}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white transition text-left cursor-pointer"
-                        >
-                          <Plus size={14} className="text-amber-400" />
-                          <span>Quick Top-up +100 Credits (Demo)</span>
-                        </button>
-
-                        {!isTeacher && (
-                          <button
-                            type="button"
-                            onClick={handleSwitchToTeacher}
-                            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-800 text-emerald-300 transition text-left cursor-pointer"
-                          >
-                            <GraduationCap size={14} className="text-emerald-400" />
-                            <span>Switch to Faculty / Teacher Mode</span>
-                          </button>
-                        )}
-
-                        <div className="my-1 border-t border-slate-800"></div>
-
-                        <button
-                          type="button"
-                          onClick={handleLogout}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-red-500/10 text-red-400 hover:text-red-300 transition text-left cursor-pointer"
-                        >
-                          <LogOut size={14} />
-                          <span>Log Out</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const teacherUser = api.quickDemoLogin("teacher");
-                      teacherUser.then((u) => dispatch(setUserData(u)));
-                    }}
-                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition cursor-pointer"
-                  >
-                    <GraduationCap size={14} /> Teacher Demo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowAuthModal(true)}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/20 transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <UserCheck size={14} /> Sign In
-                  </button>
-                </div>
-              )}
-
-              {/* Mobile menu toggle */}
+            ) : (
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="lg:hidden p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                onClick={() => setShowAuthModal(true)}
+                className="px-4 py-2 rounded bg-[#10B981]/15 hover:bg-[#22C55E] border border-[#22C55E]/70 text-[#86EFAC] hover:text-[#040706] font-mono text-xs font-semibold tracking-wider transition-all whitespace-nowrap shrink-0 cursor-pointer glow-green"
               >
-                {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+                &gt;_ AUTH_LOGIN
               </button>
-            </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              aria-label="Toggle navigation menu"
+              className="md:hidden p-2 rounded border border-[#10B981]/30 text-[#86EFAC] hover:bg-[#10B981]/10 cursor-pointer"
+            >
+              {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
           </div>
         </div>
 
-        {/* Mobile menu drawer */}
-        {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-slate-800 bg-slate-950/95 px-4 pt-3 pb-6 space-y-2">
-            <Link
-              to="/"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 rounded-xl text-sm font-semibold text-slate-200 hover:bg-slate-800"
-            >
-              Home
-            </Link>
-            <Link
-              to="/interview"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 rounded-xl text-sm font-semibold text-emerald-400 hover:bg-slate-800"
-            >
-              Practice Studio
-            </Link>
-            <Link
-              to="/history"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 rounded-xl text-sm font-semibold text-slate-200 hover:bg-slate-800"
-            >
-              Analytics & History
-            </Link>
-            <Link
-              to="/pricing"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 rounded-xl text-sm font-semibold text-slate-200 hover:bg-slate-800"
-            >
-              Pricing Plans
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setShowRubricModal(true);
-              }}
-              className="w-full text-left px-3 py-2 rounded-xl text-sm font-semibold text-teal-300 hover:bg-slate-800 cursor-pointer"
-            >
-              Academic Rubric & Specs
-            </button>
-          </div>
+        {/* Mobile Drawer */}
+        {mobileOpen && (
+          <nav
+            className="md:hidden border-t border-[#10B981]/25 bg-[#040706]/95 px-4 py-3 space-y-1 font-mono"
+            aria-label="Mobile"
+          >
+            {NAV_LINKS.map((item) => {
+              const active = location.pathname === item.to;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileOpen(false)}
+                  className={`block px-3 py-2.5 rounded text-xs tracking-wider ${
+                    active
+                      ? "bg-[#10B981]/15 text-[#86EFAC] border-l-2 border-[#22C55E]"
+                      : "text-[#6EE7B7]/70 hover:bg-[#10B981]/10 hover:text-[#E2FDE9]"
+                  }`}
+                >
+                  ./{item.label}
+                </Link>
+              );
+            })}
+          </nav>
         )}
       </header>
 
-      {/* Modals */}
       <AuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} />
-      <TeacherRubricModal isOpen={showRubricModal} onClose={() => setShowRubricModal(false)} />
+      <SessionModal isOpen={showSessionModal} onClose={() => setShowSessionModal(false)} />
     </>
   );
 };

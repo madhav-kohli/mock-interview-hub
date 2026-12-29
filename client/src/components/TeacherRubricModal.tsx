@@ -1,5 +1,5 @@
 import React from "react";
-import { X, CheckCircle2, Award, Cpu, ShieldCheck, Database, Mic, FileText, Code2, Sparkles } from "lucide-react";
+import { X } from "lucide-react";
 
 interface TeacherRubricModalProps {
   isOpen: boolean;
@@ -10,91 +10,81 @@ export const TeacherRubricModal: React.FC<TeacherRubricModalProps> = ({ isOpen, 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 overflow-y-auto">
-      <div className="relative w-full max-w-3xl bg-slate-900 border border-emerald-500/30 rounded-3xl p-6 sm:p-8 text-slate-100 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-2xl hud-panel rounded-lg p-6 sm:p-8 text-[#E2FDE9] font-mono max-h-[90vh] overflow-y-auto animate-pulse-border"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-5 right-5 p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition"
+          aria-label="Close rubric dialog"
+          className="absolute top-5 right-5 p-2 rounded text-[#6EE7B7]/70 hover:text-[#22C55E] hover:bg-[#10B981]/10 transition-colors cursor-pointer"
         >
-          <X size={20} />
+          <X size={18} />
         </button>
 
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/20">
-            <Award size={24} />
-          </div>
-          <div>
-            <span className="text-xs font-semibold tracking-wider text-emerald-400 uppercase">Academic & Project Evaluation</span>
-            <h2 className="text-2xl font-bold text-white">Full-Stack Project Rubric & Architecture</h2>
-          </div>
+        <div className="pb-5 border-b border-[#10B981]/20">
+          <p className="text-[11px] text-[#22D3EE] tracking-widest mb-1">// SYSTEM_DOSSIER</p>
+          <h2 className="text-xl font-bold tracking-tight text-[#E2FDE9] font-sans">
+            MockInterviewHub Architecture &amp; Rubric
+          </h2>
         </div>
 
-        <p className="text-slate-300 text-sm leading-relaxed mb-6">
-          This project, <strong className="text-white">MockInterviewHub - AI Mock Interview Hub</strong>, is an end-to-end full-stack platform designed to simulate realistic technical and HR interview scenarios using AI, speech recognition, and adaptive scoring algorithms.
-        </p>
+        <div className="py-6 space-y-6 text-xs text-[#86EFAC]/80 leading-relaxed">
+          <p>
+            MockInterviewHub is a full-stack interview simulator combining a React 19 cyber-terminal UI, an Express TypeScript REST server, HS256 JWT authentication, Web Speech recognition/synthesis, and automated PDF evaluation exports.
+          </p>
 
-        <div className="grid sm:grid-cols-2 gap-4 mb-6">
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4">
-            <div className="flex items-center gap-2 text-emerald-400 font-semibold text-sm mb-2">
-              <Cpu size={16} /> Frontend Architecture
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">
+            <div className="p-4 rounded bg-[#040706] border border-[#10B981]/25 space-y-2">
+              <h3 className="text-[11px] font-bold text-[#22C55E] tracking-widest">&gt; FRONTEND</h3>
+              <ul className="space-y-1.5 text-[11px] text-[#86EFAC]/75">
+                <li>· React 19, TypeScript, Vite 8</li>
+                <li>· Tailwind CSS v4 cyber theme</li>
+                <li>· MatrixRain canvas &amp; GlitchText FX</li>
+                <li>· Redux Toolkit in-memory auth state</li>
+                <li>· Web Speech API &amp; jsPDF autoTable</li>
+              </ul>
             </div>
-            <ul className="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
-              <li>React 19 with Vite 8 for instant HMR and build</li>
-              <li>Tailwind CSS v4 modern utility design system</li>
-              <li>Motion for fluid animations & transitions</li>
-              <li>Web Speech API (<code className="text-emerald-300">webkitSpeechRecognition</code>) for live speech-to-text</li>
-              <li>Web SpeechSynthesis for audio interviewer voice</li>
-              <li>Redux Toolkit for centralized state & localStorage persistence</li>
-              <li>jsPDF & autoTable for client-side PDF generation</li>
+
+            <div className="p-4 rounded bg-[#040706] border border-[#06B6D4]/25 space-y-2">
+              <h3 className="text-[11px] font-bold text-[#22D3EE] tracking-widest">&gt; BACKEND_SEC</h3>
+              <ul className="space-y-1.5 text-[11px] text-[#86EFAC]/75">
+                <li>· Express REST API + Vite middleware</li>
+                <li>· HS256 JWT with iss/aud validation</li>
+                <li>· scrypt KDF &amp; timing-safe compare</li>
+                <li>· Bearer token rotation &amp; revocation</li>
+                <li>· Strict per-user ownership checks</li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="pt-5 border-t border-[#10B981]/20 space-y-2">
+            <h3 className="text-[11px] font-bold text-[#22C55E] tracking-widest">
+              // PROTECTED_ENDPOINTS
+            </h3>
+            <ul className="bg-[#040706] border border-[#10B981]/25 rounded p-4 text-[11px] text-[#67E8F9] space-y-1">
+              <li>POST /api/auth/register, /login, /demo, /refresh, /logout</li>
+              <li>GET  /api/auth/me</li>
+              <li>POST /api/resumes/analyze</li>
+              <li>GET  /api/interviews, GET /api/interviews/:id</li>
+              <li>POST /api/interviews, /:id/answers, /:id/finish</li>
+              <li>POST /api/credits/topup</li>
             </ul>
           </div>
-
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4">
-            <div className="flex items-center gap-2 text-teal-400 font-semibold text-sm mb-2">
-              <Database size={16} /> Backend & Authentication
-            </div>
-            <ul className="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
-              <li>Firebase Auth with Google OAuth integration</li>
-              <li>1-Click Evaluator/Teacher quick demo bypass for test grading</li>
-              <li>Express-compatible API router & controller schema</li>
-              <li>Resume parser extracting candidate skills & project tags</li>
-              <li>Role-based dynamic question generation engine</li>
-              <li>Three-axis evaluation: Confidence, Communication, Correctness</li>
-              <li>Credit billing & session management model</li>
-            </ul>
-          </div>
         </div>
 
-        <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-2xl p-5 mb-6">
-          <h3 className="text-sm font-semibold text-emerald-300 flex items-center gap-2 mb-3">
-            <Sparkles size={16} /> Key Features for Grading
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-200">
-            <div className="flex items-start gap-2">
-              <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-              <span><strong>Realistic AI Interviewer:</strong> Live video avatar with talking waveform visualizer.</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-              <span><strong>Speech-to-Text & Voice Synthesis:</strong> Hands-free conversational interview experience.</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-              <span><strong>Adaptive Question Difficulty:</strong> Progressive 5-question journey (Easy &rarr; Medium &rarr; Hard).</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-              <span><strong>Official PDF Export:</strong> Formatted scorecard with metrics, breakdown table, and advice.</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-3">
+        <div className="pt-4 border-t border-[#10B981]/20 flex justify-end">
           <button
+            type="button"
             onClick={onClose}
-            className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/20"
+            className="px-5 py-2 rounded bg-[#22C55E] hover:bg-[#4ADE80] text-[#040706] text-xs font-bold transition-all cursor-pointer glow-green"
           >
-            Got it, Close Overview
+            CLOSE_DOSSIER
           </button>
         </div>
       </div>
