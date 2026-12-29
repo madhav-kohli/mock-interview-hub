@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import User from "../models/user.model.js";
 import Interview from "../models/interview.model.js";
 import RevokedToken from "../models/revokedToken.model.js";
+import { getDbStatus } from "../config/connectDb.js";
 
 const router = express.Router();
 
@@ -21,8 +22,16 @@ const CREDIT_PACKAGES = new Map([
   ["pro", { credits: 1000, label: "Campus Pack" }],
 ]);
 
+// Fast in-memory fallback stores used whenever MongoDB is disconnected/unavailable
+const memUsersById = new Map();
+const memUserIdByEmail = new Map();
+const memInterviewsById = new Map();
 const revokedCache = new Map();
 const rateBuckets = new Map();
+
+function isDbReady() {
+  return mongoose.connection.readyState === 1;
+}
 
 function getJwtSecret() {
   const envSecret = process.env.JWT_SECRET?.trim();
@@ -67,7 +76,7 @@ function checkRateLimit(key, max = 30, windowMs = 15 * 60 * 1000) {
 function toSafeUser(user) {
   const roleKey = user.role === "evaluator" ? "evaluator" : "candidate";
   return {
-    _id: String(user._id),
+    _id: String(user._id || user.id),
     name: user.name,
     email: user.email,
     role: roleKey === "evaluator" ? "Faculty Evaluator" : "Candidate",
@@ -84,7 +93,11 @@ function toSafeSession(session) {
     role: session.role,
     experience: session.experience,
     mode: session.mode,
-    interviewer: session.interviewer || (session.mode === "HR" ? "Sarah Lin (Head of Talent & HR)" : "Alex Carter (Senior Engineering Director)"),
+    interviewer:
+      session.interviewer ||
+      (session.mode === "HR"
+        ? "Sarah Lin (Head of Talent & HR)"
+        : "Alex Carter (Senior Engineering Director)"),
     questions: (session.questions || []).map((q) => ({
       question: q.question,
       difficulty: q.difficulty,
@@ -108,7 +121,7 @@ function toSafeSession(session) {
 function issueAccessJwt(user) {
   const secret = getJwtSecret();
   const payload = {
-    sub: String(user._id),
+    sub: String(user._id || user.id),
     jti: crypto.randomUUID(),
     email: user.email,
     name: user.name,
@@ -130,17 +143,16 @@ function issueAccessJwt(user) {
 }
 
 function issueRefreshToken(user) {
-  const secret = getJwtSecret();
   return jwt.sign(
     {
-      sub: String(user._id),
+      sub: String(user._id || user.id),
       jti: crypto.randomUUID(),
       email: user.email,
       name: user.name,
       role: user.role === "evaluator" ? "evaluator" : "candidate",
       typ: "refresh",
     },
-    secret,
+    getJwtSecret(),
     {
       algorithm: "HS256",
       issuer: JWT_ISSUER,
@@ -180,28 +192,32 @@ async function revokeJti(jti, expSeconds) {
   if (!jti) return;
   const exp = typeof expSeconds === "number" ? expSeconds : Math.floor(Date.now() / 1000) + REFRESH_TTL_SECONDS;
   revokedCache.set(jti, exp);
-  try {
-    await RevokedToken.updateOne(
-      { jti },
-      { $setOnInsert: { jti, expiresAt: new Date(exp * 1000) } },
-      { upsert: true }
-    );
-  } catch {
-    // ignore duplicate/transient db write
+  if (isDbReady()) {
+    try {
+      await RevokedToken.updateOne(
+        { jti },
+        { $setOnInsert: { jti, expiresAt: new Date(exp * 1000) } },
+        { upsert: true }
+      );
+    } catch {
+      // ignore duplicate
+    }
   }
 }
 
 async function isRevoked(jti) {
   if (!jti) return true;
   if (revokedCache.has(jti)) return true;
-  try {
-    const found = await RevokedToken.findOne({ jti }).lean();
-    if (found) {
-      revokedCache.set(jti, Math.floor(new Date(found.expiresAt).getTime() / 1000));
-      return true;
+  if (isDbReady()) {
+    try {
+      const found = await RevokedToken.findOne({ jti }).lean();
+      if (found) {
+        revokedCache.set(jti, Math.floor(new Date(found.expiresAt).getTime() / 1000));
+        return true;
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore db read error
   }
   return false;
 }
@@ -232,6 +248,68 @@ function hasCsrfHeader(req) {
   return req.headers["x-requested-with"] === "MockInterviewHub";
 }
 
+// Unified user lookup/create helpers supporting MongoDB OR instant in-memory fallback
+async function findUserByEmailUnified(email) {
+  if (isDbReady()) {
+    return await User.findOne({ email });
+  }
+  const id = memUserIdByEmail.get(email);
+  return id ? memUsersById.get(id) || null : null;
+}
+
+async function findUserByIdUnified(id) {
+  if (isDbReady() && mongoose.Types.ObjectId.isValid(id)) {
+    const found = await User.findById(id);
+    if (found) return found;
+  }
+  return memUsersById.get(String(id)) || null;
+}
+
+async function createUserUnified({ name, email, passwordHash, passwordSalt, role, credits }) {
+  if (isDbReady()) {
+    return await User.create({ name, email, passwordHash, passwordSalt, role, credits });
+  }
+  const id = `usr-${crypto.randomUUID()}`;
+  const user = {
+    _id: id,
+    id,
+    name,
+    email,
+    passwordHash,
+    passwordSalt,
+    role,
+    credits,
+    createdAt: new Date().toISOString(),
+  };
+  memUsersById.set(id, user);
+  memUserIdByEmail.set(email, id);
+  return user;
+}
+
+async function saveUserCreditsUnified(user, newCredits) {
+  user.credits = newCredits;
+  if (isDbReady() && typeof user.save === "function") {
+    await user.save();
+  }
+}
+
+async function ensureDemoUser(roleType) {
+  const email = roleType === "evaluator" ? "evaluator@demo.local" : "candidate@demo.local";
+  let user = await findUserByEmailUnified(email);
+  if (!user) {
+    const { hash, salt } = hashPassword(crypto.randomBytes(32).toString("hex"));
+    user = await createUserUnified({
+      name: roleType === "evaluator" ? "Demo Evaluator" : "Alex Sharma",
+      email,
+      passwordHash: hash,
+      passwordSalt: salt,
+      role: roleType,
+      credits: roleType === "evaluator" ? 750 : 250,
+    });
+  }
+  return user;
+}
+
 async function requireJwtAuth(req, res, next) {
   const token = extractBearer(req);
   if (!token) {
@@ -242,7 +320,7 @@ async function requireJwtAuth(req, res, next) {
     return res.status(401).json({ error: "Invalid, expired, or revoked session token. Please sign in again." });
   }
   try {
-    const user = await User.findById(decoded.sub);
+    const user = await findUserByIdUnified(decoded.sub);
     if (!user) {
       return res.status(401).json({ error: "Account not found. Please sign in again." });
     }
@@ -252,23 +330,6 @@ async function requireJwtAuth(req, res, next) {
   } catch {
     return res.status(401).json({ error: "Unable to verify session token." });
   }
-}
-
-async function ensureDemoUser(roleType) {
-  const email = roleType === "evaluator" ? "evaluator@demo.local" : "candidate@demo.local";
-  let user = await User.findOne({ email });
-  if (!user) {
-    const { hash, salt } = hashPassword(crypto.randomBytes(32).toString("hex"));
-    user = await User.create({
-      name: roleType === "evaluator" ? "Demo Evaluator" : "Alex Sharma",
-      email,
-      passwordHash: hash,
-      passwordSalt: salt,
-      role: roleType,
-      credits: roleType === "evaluator" ? 750 : 250,
-    });
-  }
-  return user;
 }
 
 const ROLE_BANKS = {
@@ -355,9 +416,10 @@ function evaluateAnswer(answerText) {
   return { feedback, score, confidence, communication, correctness };
 }
 
-// Health
+// Health (reports DB status safely without leaking secrets)
 router.get("/health", (_req, res) => {
-  res.json({ status: "ok", auth: "jwt-hs256" });
+  const db = getDbStatus();
+  res.json({ status: "ok", auth: "jwt-hs256", db: db.state, store: db.connected ? "mongodb" : "memory-fallback" });
 });
 
 // Register
@@ -380,13 +442,13 @@ router.post("/auth/register", async (req, res) => {
       return res.status(400).json({ error: "Password must be at least 8 characters long." });
     }
 
-    const existing = await User.findOne({ email });
+    const existing = await findUserByEmailUnified(email);
     if (existing) {
       return res.status(409).json({ error: "An account with this email already exists. Sign in instead." });
     }
 
     const { hash, salt } = hashPassword(password);
-    const user = await User.create({
+    const user = await createUserUnified({
       name,
       email,
       passwordHash: hash,
@@ -399,6 +461,7 @@ router.post("/auth/register", async (req, res) => {
     setRefreshCookie(req, res, user);
     return res.status(201).json({ token, claims, user: toSafeUser(user) });
   } catch (err) {
+    console.error("Register error:", err?.name || "unknown");
     return res.status(500).json({ error: "Registration failed. Please try again." });
   }
 });
@@ -416,7 +479,7 @@ router.post("/auth/login", async (req, res) => {
       return res.status(400).json({ error: "Please enter both your email address and password." });
     }
 
-    const user = await User.findOne({ email });
+    const user = await findUserByEmailUnified(email);
     if (!user) {
       return res.status(401).json({ error: "Invalid email or password. If you haven't created an account yet, switch to Register." });
     }
@@ -430,7 +493,8 @@ router.post("/auth/login", async (req, res) => {
     const { token, claims } = issueAccessJwt(user);
     setRefreshCookie(req, res, user);
     return res.json({ token, claims, user: toSafeUser(user) });
-  } catch {
+  } catch (err) {
+    console.error("Login error:", err?.name || "unknown");
     return res.status(500).json({ error: "Sign-in failed. Please try again." });
   }
 });
@@ -446,7 +510,8 @@ router.post("/auth/demo", async (req, res) => {
     const { token, claims } = issueAccessJwt(user);
     setRefreshCookie(req, res, user);
     return res.json({ token, claims, user: toSafeUser(user) });
-  } catch {
+  } catch (err) {
+    console.error("Demo auth error:", err?.name || "unknown");
     return res.status(500).json({ error: "Could not start demo session." });
   }
 });
@@ -463,7 +528,7 @@ router.get("/auth/session", async (req, res) => {
   }
 
   try {
-    const user = await User.findById(decoded.sub);
+    const user = await findUserByIdUnified(decoded.sub);
     if (!user) {
       clearRefreshCookie(req, res);
       return res.json({ authenticated: false });
@@ -488,7 +553,7 @@ router.post("/auth/refresh", async (req, res) => {
     if (bearer) {
       const decoded = verifyTokenSafe(bearer, "access");
       if (decoded && decoded.jti && !(await isRevoked(decoded.jti))) {
-        user = await User.findById(decoded.sub);
+        user = await findUserByIdUnified(decoded.sub);
         await revokeJti(decoded.jti, decoded.exp);
       }
     }
@@ -498,7 +563,7 @@ router.post("/auth/refresh", async (req, res) => {
       if (raw) {
         const decoded = verifyTokenSafe(raw, "refresh");
         if (decoded && decoded.jti && !(await isRevoked(decoded.jti))) {
-          user = await User.findById(decoded.sub);
+          user = await findUserByIdUnified(decoded.sub);
           await revokeJti(decoded.jti, decoded.exp);
         }
       }
@@ -565,14 +630,14 @@ router.post("/resumes/analyze", requireJwtAuth, (req, res) => {
   res.json({ skills, projects, summary: `Parsed from ${fileName}: ${skills.length} core competencies identified.` });
 });
 
-// Credits topup (allowlisted packages only)
+// Credits topup
 router.post("/credits/topup", requireJwtAuth, async (req, res) => {
   try {
     const planId = typeof req.body?.planId === "string" ? req.body.planId : "";
     const pkg = CREDIT_PACKAGES.get(planId);
     if (!pkg) return res.status(400).json({ error: "Invalid credit package selected." });
-    req.dbUser.credits = Math.min(50000, (req.dbUser.credits || 0) + pkg.credits);
-    await req.dbUser.save();
+    const updated = Math.min(50000, (req.dbUser.credits || 0) + pkg.credits);
+    await saveUserCreditsUnified(req.dbUser, updated);
     return res.json({ user: toSafeUser(req.dbUser), added: pkg.credits, package: pkg.label });
   } catch {
     return res.status(500).json({ error: "Could not add credits." });
@@ -582,10 +647,17 @@ router.post("/credits/topup", requireJwtAuth, async (req, res) => {
 // Interviews
 router.get("/interviews", requireJwtAuth, async (req, res) => {
   try {
-    const list = await Interview.find({ userId: req.dbUser._id }).sort({ createdAt: -1 }).lean();
-    res.json({ interviews: list.map(toSafeSession) });
+    const uid = String(req.dbUser._id || req.dbUser.id);
+    if (isDbReady() && mongoose.Types.ObjectId.isValid(uid)) {
+      const list = await Interview.find({ userId: req.dbUser._id }).sort({ createdAt: -1 }).lean();
+      return res.json({ interviews: list.map(toSafeSession) });
+    }
+    const list = Array.from(memInterviewsById.values())
+      .filter((s) => String(s.userId) === uid)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return res.json({ interviews: list.map(toSafeSession) });
   } catch {
-    res.status(500).json({ error: "Could not load interview history." });
+    return res.status(500).json({ error: "Could not load interview history." });
   }
 });
 
@@ -625,35 +697,57 @@ router.post("/interviews", requireJwtAuth, async (req, res) => {
       timeLimit: limits[idx],
     }));
 
-    req.dbUser.credits -= INTERVIEW_COST;
-    await req.dbUser.save();
+    const uid = String(req.dbUser._id || req.dbUser.id);
+    await saveUserCreditsUnified(req.dbUser, req.dbUser.credits - INTERVIEW_COST);
 
-    const created = await Interview.create({
-      userId: req.dbUser._id,
+    if (isDbReady() && mongoose.Types.ObjectId.isValid(uid)) {
+      const created = await Interview.create({
+        userId: req.dbUser._id,
+        role,
+        experience,
+        mode,
+        interviewer,
+        questions,
+        status: "pending",
+      });
+      return res.status(201).json({ session: toSafeSession(created), user: toSafeUser(req.dbUser) });
+    }
+
+    const id = `sess-${crypto.randomUUID().slice(0, 12)}`;
+    const session = {
+      _id: id,
+      userId: uid,
       role,
       experience,
       mode,
       interviewer,
       questions,
       status: "pending",
-    });
-
-    return res.status(201).json({ session: toSafeSession(created), user: toSafeUser(req.dbUser) });
+      createdAt: new Date().toISOString(),
+    };
+    memInterviewsById.set(id, session);
+    return res.status(201).json({ session: toSafeSession(session), user: toSafeUser(req.dbUser) });
   } catch {
     return res.status(500).json({ error: "Could not create interview session." });
   }
 });
 
+async function loadOwnedSession(sessionId, userId) {
+  if (isDbReady() && mongoose.Types.ObjectId.isValid(sessionId)) {
+    const s = await Interview.findById(sessionId);
+    if (s && String(s.userId) === String(userId)) return { session: s, mongo: true };
+  }
+  const m = memInterviewsById.get(sessionId);
+  if (m && String(m.userId) === String(userId)) return { session: m, mongo: false };
+  return null;
+}
+
 router.get("/interviews/:id", requireJwtAuth, async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ error: "Interview session not found." });
-    }
-    const session = await Interview.findById(req.params.id);
-    if (!session || String(session.userId) !== String(req.dbUser._id)) {
-      return res.status(404).json({ error: "Interview session not found." });
-    }
-    return res.json({ session: toSafeSession(session) });
+    const uid = String(req.dbUser._id || req.dbUser.id);
+    const hit = await loadOwnedSession(req.params.id, uid);
+    if (!hit) return res.status(404).json({ error: "Interview session not found." });
+    return res.json({ session: toSafeSession(hit.session) });
   } catch {
     return res.status(500).json({ error: "Could not load session." });
   }
@@ -661,27 +755,23 @@ router.get("/interviews/:id", requireJwtAuth, async (req, res) => {
 
 router.post("/interviews/:id/answers", requireJwtAuth, async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ error: "Interview session not found." });
-    }
-    const session = await Interview.findById(req.params.id);
-    if (!session || String(session.userId) !== String(req.dbUser._id)) {
-      return res.status(404).json({ error: "Interview session not found." });
-    }
+    const uid = String(req.dbUser._id || req.dbUser.id);
+    const hit = await loadOwnedSession(req.params.id, uid);
+    if (!hit) return res.status(404).json({ error: "Interview session not found." });
     const idx = Number(req.body?.questionIndex);
-    if (!Number.isInteger(idx) || idx < 0 || idx >= session.questions.length) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= hit.session.questions.length) {
       return res.status(400).json({ error: "Invalid question index." });
     }
     const answer = typeof req.body?.answer === "string" ? req.body.answer.slice(0, 6000) : "";
     const result = evaluateAnswer(answer);
-    const target = session.questions[idx];
+    const target = hit.session.questions[idx];
     target.answer = answer;
     target.score = result.score;
     target.confidence = result.confidence;
     target.communication = result.communication;
     target.correctness = result.correctness;
     target.feedback = result.feedback;
-    await session.save();
+    if (hit.mongo) await hit.session.save();
     return res.json(result);
   } catch {
     return res.status(500).json({ error: "Could not submit answer." });
@@ -690,29 +780,25 @@ router.post("/interviews/:id/answers", requireJwtAuth, async (req, res) => {
 
 router.post("/interviews/:id/finish", requireJwtAuth, async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ error: "Interview session not found." });
-    }
-    const session = await Interview.findById(req.params.id);
-    if (!session || String(session.userId) !== String(req.dbUser._id)) {
-      return res.status(404).json({ error: "Interview session not found." });
-    }
-    const count = session.questions.length || 1;
+    const uid = String(req.dbUser._id || req.dbUser.id);
+    const hit = await loadOwnedSession(req.params.id, uid);
+    if (!hit) return res.status(404).json({ error: "Interview session not found." });
+    const count = hit.session.questions.length || 1;
     let totalScore = 0, totalConf = 0, totalComm = 0, totalCorr = 0;
-    for (const q of session.questions) {
+    for (const q of hit.session.questions) {
       const s = q.score || 6;
       totalScore += s;
       totalConf += q.confidence || s;
       totalComm += q.communication || s;
       totalCorr += q.correctness || s;
     }
-    session.finalScore = Number((totalScore / count).toFixed(1));
-    session.confidence = Number((totalConf / count).toFixed(1));
-    session.communication = Number((totalComm / count).toFixed(1));
-    session.correctness = Number((totalCorr / count).toFixed(1));
-    session.status = "completed";
-    await session.save();
-    return res.json({ session: toSafeSession(session) });
+    hit.session.finalScore = Number((totalScore / count).toFixed(1));
+    hit.session.confidence = Number((totalConf / count).toFixed(1));
+    hit.session.communication = Number((totalComm / count).toFixed(1));
+    hit.session.correctness = Number((totalCorr / count).toFixed(1));
+    hit.session.status = "completed";
+    if (hit.mongo) await hit.session.save();
+    return res.json({ session: toSafeSession(hit.session) });
   } catch {
     return res.status(500).json({ error: "Could not finalize interview." });
   }
