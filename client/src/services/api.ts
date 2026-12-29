@@ -50,6 +50,22 @@ export function registerUnauthorizedHandler(handler: () => void): void {
   unauthorizedHandler = handler;
 }
 
+function resolveApiBase(): string {
+  const envUrl = (import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL;
+  if (typeof envUrl === "string" && envUrl.trim().length > 0) {
+    return envUrl.trim().replace(/\/+$/, "");
+  }
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "mock-interview-hub-client.onrender.com") {
+      return "https://mock-interview-hub-j61m.onrender.com";
+    }
+  }
+  return "";
+}
+
+const API_BASE = resolveApiBase();
+
 async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
@@ -64,7 +80,7 @@ async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${memoryAccessToken}`);
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
     credentials: "include",
