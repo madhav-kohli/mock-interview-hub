@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import express from "express";
@@ -10,13 +11,41 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const DATA_DIR = path.resolve(__dirname, ".data");
+const DB_FILE = path.join(DATA_DIR, "db.json");
+const KEY_FILE = path.join(DATA_DIR, "jwt.key");
+
 const JWT_ISSUER = "mockinterviewhub";
 const JWT_AUDIENCE = "mockinterviewhub-web";
 const JWT_TTL_SECONDS = 60 * 60; // 1 hour short-lived access token
-const JWT_SECRET =
-  process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16
-    ? process.env.JWT_SECRET.trim()
-    : crypto.randomBytes(32).toString("hex");
+const REFRESH_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 day HttpOnly refresh session cookie
+const SESSION_COOKIE_NAME = "mih_session";
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  }
+}
+
+function loadJwtSecret(): string {
+  const fromEnv = process.env.JWT_SECRET?.trim();
+  if (fromEnv && fromEnv.length >= 16) return fromEnv;
+
+  try {
+    ensureDataDir();
+    if (fs.existsSync(KEY_FILE)) {
+      const existing = fs.readFileSync(KEY_FILE, "utf8").trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(KEY_FILE, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString("hex");
+  }
+}
+
+const JWT_SECRET = loadJwtSecret();
 
 type UserRole = "candidate" | "evaluator";
 
@@ -47,6 +76,7 @@ interface JwtPayloadClaims {
   email: string;
   name: string;
   role: UserRole;
+  typ?: "access" | "refresh";
   iss: string;
   aud: string;
   iat: number;
@@ -85,12 +115,74 @@ interface AuthenticatedRequest extends Request {
   user?: JwtPayloadClaims;
 }
 
-// In-memory data stores (using Map to avoid prototype lookup issues)
+// Disk-backed data stores (using Map to avoid prototype lookup issues)
 const usersById = new Map<string, StoredUser>();
 const userIdByEmail = new Map<string, string>();
 const interviewsById = new Map<string, InterviewSession>();
 const revokedTokens = new Map<string, number>(); // jti -> exp epoch seconds
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function loadPersistedStore(): void {
+  try {
+    ensureDataDir();
+    if (!fs.existsSync(DB_FILE)) return;
+    const raw = fs.readFileSync(DB_FILE, "utf8");
+    const parsed = JSON.parse(raw) as {
+      users?: StoredUser[];
+      interviews?: InterviewSession[];
+      revoked?: Array<[string, number]>;
+    };
+    if (Array.isArray(parsed.users)) {
+      for (const u of parsed.users) {
+        if (u && typeof u.id === "string" && typeof u.email === "string") {
+          usersById.set(u.id, u);
+          if (!u.id.startsWith("demo-")) {
+            userIdByEmail.set(u.email.toLowerCase(), u.id);
+          }
+        }
+      }
+    }
+    if (Array.isArray(parsed.interviews)) {
+      for (const s of parsed.interviews) {
+        if (s && typeof s._id === "string" && typeof s.userId === "string") {
+          interviewsById.set(s._id, s);
+        }
+      }
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (Array.isArray(parsed.revoked)) {
+      for (const entry of parsed.revoked) {
+        if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "number" && entry[1] > nowSec) {
+          revokedTokens.set(entry[0], entry[1]);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Could not load persisted auth store:", err);
+  }
+}
+
+function savePersistedStore(): void {
+  try {
+    ensureDataDir();
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const [jti, exp] of revokedTokens.entries()) {
+      if (exp <= nowSec) revokedTokens.delete(jti);
+    }
+    const payload = JSON.stringify({
+      users: Array.from(usersById.values()),
+      interviews: Array.from(interviewsById.values()),
+      revoked: Array.from(revokedTokens.entries()),
+    });
+    const tmpFile = `${DB_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, payload, { mode: 0o600 });
+    fs.renameSync(tmpFile, DB_FILE);
+  } catch (err) {
+    console.warn("Could not persist auth store:", err);
+  }
+}
+
+loadPersistedStore();
 
 const CREDIT_PACKAGES = new Map<string, { credits: number; label: string }>([
   ["free", { credits: 100, label: "Starter" }],
@@ -141,6 +233,7 @@ function issueJwt(user: StoredUser): { token: string; claims: JwtPayloadClaims }
     email: user.email,
     name: user.name,
     role: user.role,
+    typ: "access" as const,
   };
   const token = jwt.sign(payload, JWT_SECRET, {
     algorithm: "HS256",
@@ -155,6 +248,89 @@ function issueJwt(user: StoredUser): { token: string; claims: JwtPayloadClaims }
   }) as JwtPayloadClaims;
 
   return { token, claims: decoded };
+}
+
+function issueRefreshCookieToken(user: StoredUser): string {
+  const payload = {
+    sub: user.id,
+    jti: crypto.randomUUID(),
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    typ: "refresh" as const,
+  };
+  return jwt.sign(payload, JWT_SECRET, {
+    algorithm: "HS256",
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
+    expiresIn: REFRESH_TTL_SECONDS,
+  });
+}
+
+function isHttpsRequest(req: Request): boolean {
+  const proto = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
+  return req.secure || proto.includes("https");
+}
+
+function setSessionCookie(req: Request, res: Response, user: StoredUser): void {
+  const refreshToken = issueRefreshCookieToken(user);
+  const secure = isHttpsRequest(req);
+  res.cookie(SESSION_COOKIE_NAME, refreshToken, {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? "none" : "lax",
+    path: "/api/auth",
+    maxAge: REFRESH_TTL_SECONDS * 1000,
+  });
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  const secure = isHttpsRequest(req);
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? "none" : "lax",
+    path: "/api/auth",
+  });
+}
+
+function readCookieToken(req: Request, name: string): string | null {
+  const header = req.headers.cookie;
+  if (!header || typeof header !== "string") return null;
+  const parts = header.split(";");
+  for (const part of parts) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+function verifyRefreshCookie(req: Request): JwtPayloadClaims | null {
+  const token = readCookieToken(req, SESSION_COOKIE_NAME);
+  if (!token) return null;
+  try {
+    pruneRevokedTokens();
+    const decoded = jwt.verify(token, JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    }) as JwtPayloadClaims;
+    if (decoded.typ !== "refresh" || !decoded.jti || revokedTokens.has(decoded.jti)) {
+      return null;
+    }
+    if (!usersById.has(decoded.sub)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function hasValidCsrfHeader(req: Request): boolean {
+  return req.headers["x-requested-with"] === "MockInterviewHub";
 }
 
 function buildStarterInterviews(userId: string): InterviewSession[] {
@@ -468,6 +644,11 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
       audience: JWT_AUDIENCE,
     }) as JwtPayloadClaims;
 
+    if (decoded.typ && decoded.typ !== "access") {
+      res.status(401).json({ error: "Invalid token type. Please sign in again." });
+      return;
+    }
+
     if (!decoded.jti || revokedTokens.has(decoded.jti)) {
       res.status(401).json({ error: "Session token has been revoked. Please sign in again." });
       return;
@@ -627,8 +808,10 @@ async function startServer() {
     usersById.set(user.id, user);
     userIdByEmail.set(email, user.id);
     seedStarterSessionsForUser(user.id);
+    savePersistedStore();
 
     const { token, claims } = issueJwt(user);
+    setSessionCookie(req, res, user);
     res.status(201).json({ token, claims, user: toSafeUser(user) });
   });
 
@@ -650,11 +833,12 @@ async function startServer() {
     const userId = userIdByEmail.get(email);
     const user = userId ? usersById.get(userId) : undefined;
     if (!user || !verifyPassword(password, user.passwordHash, user.passwordSalt)) {
-      res.status(401).json({ error: "Invalid email or password." });
+      res.status(401).json({ error: "Invalid email or password. If you haven't created an account yet, switch to Register." });
       return;
     }
 
     const { token, claims } = issueJwt(user);
+    setSessionCookie(req, res, user);
     res.json({ token, claims, user: toSafeUser(user) });
   });
 
@@ -666,8 +850,27 @@ async function startServer() {
     }
     const requestedRole = req.body?.role === "evaluator" ? "evaluator" : "candidate";
     const user = getOrCreateDemoUser(requestedRole);
+    savePersistedStore();
     const { token, claims } = issueJwt(user);
+    setSessionCookie(req, res, user);
     res.json({ token, claims, user: toSafeUser(user) });
+  });
+
+  // Silent session restoration endpoint (reads HttpOnly refresh cookie without throwing 401 for guests)
+  app.get("/api/auth/session", (req, res) => {
+    const refreshClaims = verifyRefreshCookie(req);
+    if (!refreshClaims) {
+      res.json({ authenticated: false });
+      return;
+    }
+    const user = usersById.get(refreshClaims.sub);
+    if (!user) {
+      clearSessionCookie(req, res);
+      res.json({ authenticated: false });
+      return;
+    }
+    const { token, claims } = issueJwt(user);
+    res.json({ authenticated: true, token, claims, user: toSafeUser(user) });
   });
 
   // ---- Protected Auth Routes ----
@@ -676,18 +879,71 @@ async function startServer() {
     res.json({ user: toSafeUser(user), claims: req.user });
   });
 
-  app.post("/api/auth/refresh", requireAuth, (req: AuthenticatedRequest, res) => {
-    const oldClaims = req.user!;
-    const user = usersById.get(oldClaims.sub)!;
-    // Rotate token: revoke previous jti and issue fresh signed JWT
-    revokedTokens.set(oldClaims.jti, oldClaims.exp);
+  app.post("/api/auth/refresh", (req: AuthenticatedRequest, res) => {
+    const bearer = extractBearerToken(req);
+    let user: StoredUser | undefined;
+
+    if (bearer) {
+      try {
+        pruneRevokedTokens();
+        const decoded = jwt.verify(bearer, JWT_SECRET, {
+          algorithms: ["HS256"],
+          issuer: JWT_ISSUER,
+          audience: JWT_AUDIENCE,
+        }) as JwtPayloadClaims;
+        if (decoded.jti && !revokedTokens.has(decoded.jti) && (!decoded.typ || decoded.typ === "access")) {
+          user = usersById.get(decoded.sub);
+          revokedTokens.set(decoded.jti, decoded.exp);
+        }
+      } catch {
+        // fall through to cookie verification
+      }
+    }
+
+    if (!user && hasValidCsrfHeader(req)) {
+      const refreshClaims = verifyRefreshCookie(req);
+      if (refreshClaims) {
+        user = usersById.get(refreshClaims.sub);
+        revokedTokens.set(refreshClaims.jti, refreshClaims.exp);
+      }
+    }
+
+    if (!user) {
+      clearSessionCookie(req, res);
+      res.status(401).json({ error: "Invalid or expired session token. Please sign in again." });
+      return;
+    }
+
+    savePersistedStore();
     const { token, claims } = issueJwt(user);
+    setSessionCookie(req, res, user);
     res.json({ token, claims, user: toSafeUser(user) });
   });
 
-  app.post("/api/auth/logout", requireAuth, (req: AuthenticatedRequest, res) => {
-    const claims = req.user!;
-    revokedTokens.set(claims.jti, claims.exp);
+  app.post("/api/auth/logout", (req: AuthenticatedRequest, res) => {
+    const bearer = extractBearerToken(req);
+    if (bearer) {
+      try {
+        const decoded = jwt.verify(bearer, JWT_SECRET, {
+          algorithms: ["HS256"],
+          issuer: JWT_ISSUER,
+          audience: JWT_AUDIENCE,
+        }) as JwtPayloadClaims;
+        if (decoded.jti) revokedTokens.set(decoded.jti, decoded.exp);
+      } catch {
+        // ignore expired token on logout
+      }
+    }
+
+    if (hasValidCsrfHeader(req)) {
+      const refreshClaims = verifyRefreshCookie(req);
+      if (refreshClaims) {
+        revokedTokens.set(refreshClaims.jti, refreshClaims.exp);
+      }
+    }
+
+    savePersistedStore();
+    clearSessionCookie(req, res);
     res.json({ success: true });
   });
 
@@ -757,6 +1013,7 @@ async function startServer() {
 
     const user = usersById.get(req.user!.sub)!;
     user.credits = Math.min(50000, user.credits + pkg.credits);
+    savePersistedStore();
     res.json({ user: toSafeUser(user), added: pkg.credits, package: pkg.label });
   });
 
@@ -839,6 +1096,7 @@ async function startServer() {
     };
 
     interviewsById.set(session._id, session);
+    savePersistedStore();
     res.status(201).json({ session, user: toSafeUser(user) });
   });
 
@@ -879,6 +1137,7 @@ async function startServer() {
     target.communication = result.communication;
     target.correctness = result.correctness;
     target.feedback = result.feedback;
+    savePersistedStore();
 
     res.json(result);
   });
@@ -910,6 +1169,7 @@ async function startServer() {
     session.communication = Number((totalComm / count).toFixed(1));
     session.correctness = Number((totalCorr / count).toFixed(1));
     session.status = "completed";
+    savePersistedStore();
 
     res.json({ session });
   });

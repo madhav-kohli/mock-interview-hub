@@ -56,6 +56,7 @@ async function apiRequest<T>(
   requiresAuth = true
 ): Promise<T> {
   const headers = new Headers(options.headers);
+  headers.set("X-Requested-With", "MockInterviewHub");
   if (options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -66,9 +67,12 @@ async function apiRequest<T>(
   const res = await fetch(path, {
     ...options,
     headers,
+    credentials: "include",
   });
 
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get("content-type") || "";
+  const isJson = contentType.includes("application/json");
+  const data = isJson ? await res.json().catch(() => ({})) : {};
 
   if (!res.ok) {
     if (res.status === 401 && requiresAuth && unauthorizedHandler) {
@@ -76,8 +80,16 @@ async function apiRequest<T>(
       unauthorizedHandler();
     }
     const message =
-      typeof data?.error === "string" ? data.error : `Request failed (${res.status})`;
+      typeof data?.error === "string"
+        ? data.error
+        : !isJson
+          ? `Auth server returned an unexpected response (${res.status}). Make sure the backend server is running.`
+          : `Request failed (${res.status})`;
     throw new Error(message);
+  }
+
+  if (!isJson) {
+    throw new Error("Auth server returned non-JSON data. Make sure the backend server is running.");
   }
 
   return data as T;
@@ -127,6 +139,21 @@ export const api = {
     return data;
   },
 
+  async restoreSession(): Promise<AuthResponse | null> {
+    try {
+      const data = await apiRequest<
+        { authenticated: false } | ({ authenticated: true } & AuthResponse)
+      >("/api/auth/session", { method: "GET" }, false);
+      if (data.authenticated && data.token) {
+        setAccessToken(data.token);
+        return { token: data.token, claims: data.claims, user: data.user };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  },
+
   async getCurrentUser(): Promise<{ user: UserData; claims: JwtClaims } | null> {
     if (!memoryAccessToken) return null;
     try {
@@ -146,9 +173,9 @@ export const api = {
 
   async logout(): Promise<void> {
     try {
-      if (memoryAccessToken) {
-        await apiRequest("/api/auth/logout", { method: "POST" });
-      }
+      await apiRequest("/api/auth/logout", { method: "POST" }, false);
+    } catch {
+      // ignore network error while clearing local memory
     } finally {
       setAccessToken(null);
       try {

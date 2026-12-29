@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, ArrowRight, Check, Terminal } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, Terminal, Eye, EyeOff } from "lucide-react";
 import { setSession } from "../redux/userSlice.ts";
 import { api } from "../services/api.ts";
 import { CyberBackground } from "../components/CyberBackground.tsx";
@@ -15,6 +15,7 @@ export default function Auth() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -192,16 +193,26 @@ export default function Auth() {
                 <label htmlFor="auth-password" className="block text-[11px] text-[#86EFAC] mb-1.5">
                   PASSKEY
                 </label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  required
-                  minLength={mode === "signup" ? 8 : 1}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === "signup" ? "min 8 characters" : "••••••••"}
-                  className="w-full px-3.5 py-2.5 rounded bg-[#040706] border border-[#10B981]/35 text-xs text-[#E2FDE9] placeholder:text-[#4B6356] focus:outline-none focus:border-[#22D3EE]"
-                />
+                <div className="relative">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={mode === "signup" ? 8 : 1}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === "signup" ? "min 8 characters" : "••••••••"}
+                    className="w-full px-3.5 py-2.5 pr-10 rounded bg-[#040706] border border-[#10B981]/35 text-xs text-[#E2FDE9] placeholder:text-[#4B6356] focus:outline-none focus:border-[#22D3EE]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#6EE7B7]/65 hover:text-[#22C55E] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
 
               <button
